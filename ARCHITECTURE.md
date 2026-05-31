@@ -1,6 +1,6 @@
 # HelloAgents 框架架构文档
 
-> 版本: v0.8.0 | 创建日期: 2026-04-26 | 最后更新: 2026-05-28
+> 版本: v0.8.1 | 创建日期: 2026-04-26 | 最后更新: 2026-05-31
 
 ---
 
@@ -57,7 +57,7 @@ hello-agents/
 │
 ├── hello_agents_impl/              ← Agent 模式实现层
 │   ├── __init__.py                  # 重新导出所有 Agent + 框架符号
-│   ├── factory.py                   # create_agent() 工厂函数 (71 行)
+│   ├── factory.py                   # create_agent() 表驱动工厂函数 (116 行)
 │   ├── react_agent.py               # ReActAgent (134 行)
 │   ├── plan_solve_agent.py          # PlanAndSolveAgent (108 行)
 │   ├── reflection_agent.py          # ReflectionAgent (107 行)
@@ -283,7 +283,22 @@ BaseProvider (ABC)
 3. 检测本地 Ollama 服务 — `GET http://localhost:11434/api/tags`
 4. 以上均无 — 抛出 `RuntimeError`
 
-### 2.8 工厂函数
+### 2.8 工厂函数 (表驱动, v0.8.1 重构)
+
+使用 `_AgentPattern` dataclass 注册表 + `_AGENT_PATTERNS` 字典替代 if/elif 链。新增 Agent 模式只需在表中添加一行：
+
+```
+_AGENT_PATTERNS = {
+    "function_call": _AgentPattern(cls=FunctionCallAgent, param_defaults={"max_turns": 5, "system_prompt": ""}),
+    "simple":       _AgentPattern(cls=SimpleAgent,       param_defaults={"max_turns": 5, "system_prompt": ""}),
+    "react":        _AgentPattern(cls=ReActAgent),
+    "plan_solve":   _AgentPattern(cls=PlanAndSolveAgent),
+    "reflection":   _AgentPattern(cls=ReflectionAgent,    param_defaults={"max_iterations": 3}),
+    "orchestrator": _AgentPattern(cls=OrchestratorAgent),
+}
+```
+
+create_agent() 统一逻辑：匹配 pattern → 合并参数默认值 + 用户 kwargs 覆盖 → 构造 Agent 实例。可用模式列表由 `_AGENT_PATTERNS.keys()` 自动生成。
 
 ```python
 def create_agent(
@@ -297,6 +312,25 @@ def create_agent(
 ---
 
 ## 三、代码变更记录
+
+### 2026-05-31 — v0.8.1 工厂函数表驱动重构
+
+**修改文件:**
+- `hello_agents_impl/factory.py` — if/elif 链 → `_AGENT_PATTERNS` 表驱动（+57 / -21 行）
+- `pyproject.toml` — 版本号 0.8.0 → 0.8.1
+- `REQUIREMENTS.md` — RFC-009 表驱动设计说明
+- `ARCHITECTURE.md` — 本文档 2.8 章节 + 变更记录
+
+**重构内容:**
+1. 新增 `_AgentPattern` dataclass（cls + param_defaults）
+2. `_AGENT_PATTERNS` 字典注册 6 种 Agent 模式，O(1) 查表替代 O(n) if/elif
+3. 参数默认值集中管理，`for key in entry.param_defaults` 统一覆盖
+4. 错误消息中的可用模式列表由 `_AGENT_PATTERNS.keys()` 自动生成
+5. 新增 Agent 模式只需在表中添加一行，无需修改 create_agent() 逻辑
+
+**测试: 全部 114 条通过**
+
+---
 
 ### 2026-05-28 — v0.8.0 目录重组：GitHub 基线
 

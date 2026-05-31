@@ -1,6 +1,6 @@
 # HelloAgents 框架 — 需求文档
 
-> 版本: v0.5.0 | 创建日期: 2026-04-26 | 最后更新: 2026-05-24
+> 版本: v0.8.1 | 创建日期: 2026-04-26 | 最后更新: 2026-05-31
 
 ---
 
@@ -134,13 +134,20 @@
 
 ### RFC-009: 工厂函数 create_agent()
 
+> 重构日期: 2026-05-31 — 表驱动重构
+
 **目标**: 提供按模式名快捷创建智能体的工厂函数。
 
+**设计**: 使用 `_AgentPattern` dataclass 注册表（`_AGENT_PATTERNS: Dict[str, _AgentPattern]`）替代 if/elif 链。
+新增 Agent 模式只需在表中添加一行，无需修改 create_agent() 逻辑。模式名列表由 `_AGENT_PATTERNS.keys()` 自动生成。
+
 **验收标准**:
-- [x] 支持 react / plan_solve / reflection / orchestrator 四种模式
+- [x] 支持 react / plan_solve / reflection / orchestrator / simple / function_call 六种模式
 - [x] 支持传入工具列表
 - [x] 支持传入子智能体字典
 - [x] 支持额外配置参数
+- [x] 表驱动：新增模式只需添加 `_AgentPattern` 注册项
+- [x] 错误消息中的可用模式列表自动生成
 
 ---
 
