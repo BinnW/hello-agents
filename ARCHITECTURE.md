@@ -1,6 +1,6 @@
 # HelloAgents 框架架构文档
 
-> 版本: v0.8.1 | 创建日期: 2026-04-26 | 最后更新: 2026-05-31
+> 版本: v0.8.1 | 创建日期: 2026-04-26 | 最后更新: 2026-06-06
 
 ---
 
@@ -312,6 +312,16 @@ def create_agent(
 ---
 
 ## 三、代码变更记录
+
+### 2026-06-06 — v0.8.1 安装问题修复 + README 更新
+
+**修复内容:**
+
+- 修复 `ModuleNotFoundError: No module named 'hello_agents.message'` — 由 PyPI 同名包 `hello-agents==0.1.1` (jjyaoao) 冲突引起
+- 解决方式: `pip uninstall hello-agents -y && pip install -e "."` 确保只有本项目 v0.8.1 存在于 venv
+- README 新增版本号、表驱动工厂、可编辑安装说明
+
+---
 
 ### 2026-05-31 — v0.8.1 工厂函数表驱动重构
 

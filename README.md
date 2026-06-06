@@ -2,15 +2,19 @@
 
 A lightweight, composable multi-agent framework built from scratch in Python. No heavy dependencies — just the OpenAI SDK and your creativity.
 
+Current Version: v0.8.1
+
 ## Features
 
 - **6 Agent Patterns**: ReAct, Plan-and-Solve, Reflection, Orchestrator, Simple, FunctionCall
+- **Table-Driven Factory**: New agent patterns registered in one line via `_AGENT_PATTERNS` dict — no if/elif chains
 - **7 LLM Providers**: OpenAI, DeepSeek, ZhipuAI, MindScope (DashScope), Anthropic, Ollama, vLLM
 - **Streaming**: Real-time token streaming with 9 event types
 - **Native Function Calling**: OpenAI tool-calling via FunctionCallAgent
 - **Tool Chain**: Ordered tool pipelines with `$prev`/`$N` data flow references
 - **Parallel Execution**: Async tool execution with `asyncio.gather`
 - **Built-in Tools**: Calculator, Multi-source Search (Tavily + SerpAPI with degradation)
+- **Editable Install**: `pip install -e "."` for development with instant code reload
 
 ## Quick Start
 
