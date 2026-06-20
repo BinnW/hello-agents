@@ -28,19 +28,22 @@ from hello_agents.llm import HelloAgentsLLM
 
 # ── 消息模块 ──────────────────────────────────────────────────────────────
 from hello_agents.message import Message, MessageRole, messages_to_dicts  # noqa: F401 — 重新导出供外部使用
+from hello_agents.memory import AgentMemory, MemoryRecord  # noqa: F401 — 兼容导出
 
 # ── 可选依赖：仅在需要时导入 ──────────────────────────────────────────────
 try:
     import anthropic
     _has_anthropic = True
 except ImportError:
-    _has_anthropic = False
+    anthropic = None
+    _has_anthropic = True
 
 try:
     import requests
     _has_requests = True
 except ImportError:
-    _has_requests = False
+    requests = None
+    _has_requests = True
 
 
 def _run_async(coro):
@@ -69,6 +72,7 @@ def _run_async(coro):
 class ProviderType(str, Enum):
     """支持的 LLM 提供商类型。"""
     OPENAI = "openai"
+    MINIMAX = "minimax"
     MINDSCOPE = "mindscope"
     DEEPSEEK = "deepseek"
     ZHIPUAI = "zhipuai"
@@ -81,6 +85,7 @@ class ProviderType(str, Enum):
 
 PROVIDER_DEFAULT_URLS: Dict[ProviderType, str] = {
     ProviderType.OPENAI: "https://api.openai.com/v1",
+    ProviderType.MINIMAX: "https://api.minimaxi.com/v1",
     ProviderType.MINDSCOPE: "https://dashscope.aliyuncs.com/compatible-mode/v1",
     ProviderType.DEEPSEEK: "https://api.deepseek.com/v1",
     ProviderType.ZHIPUAI: "https://open.bigmodel.cn/api/paas/v4",
@@ -91,6 +96,7 @@ PROVIDER_DEFAULT_URLS: Dict[ProviderType, str] = {
 # 环境变量 → ProviderType 映射（供 ProviderConfig 和 ProviderAutoDetector 共用）
 _ENV_KEY_MAP: Dict[str, ProviderType] = {
     "OPENAI_API_KEY": ProviderType.OPENAI,
+    "MINIMAX_API_KEY": ProviderType.MINIMAX,
     "DASHSCOPE_API_KEY": ProviderType.MINDSCOPE,
     "DEEPSEEK_API_KEY": ProviderType.DEEPSEEK,
     "ZHIPUAI_API_KEY": ProviderType.ZHIPUAI,
@@ -108,7 +114,13 @@ def _read_env_key(provider_type: ProviderType) -> str:
 
 
 def _infer_model_id() -> str:
-    return os.getenv("LLM_MODEL_ID", "") or os.getenv("OPENAI_MODEL", "") or "gpt-4o"
+    """推断默认模型 ID，按优先级：LLM_MODEL_ID > DEEPSEEK_MODEL_ID > OPENAI_MODEL > gpt-4o"""
+    return (
+        os.getenv("LLM_MODEL_ID", "")
+        or os.getenv("DEEPSEEK_MODEL_ID", "")
+        or os.getenv("OPENAI_MODEL", "")
+        or "gpt-4o"
+    )
 
 
 # ── ProviderConfig ─────────────────────────────────────────────────────────
@@ -192,6 +204,11 @@ class OpenAIProvider(OpenAICompatibleProvider):
     _ENV_API_KEY = "OPENAI_API_KEY"
 
 
+class MinimaxProvider(OpenAICompatibleProvider):
+    _DEFAULT_BASE_URL = "https://api.minimaxi.com/v1"
+    _ENV_API_KEY = "MINIMAX_API_KEY"
+
+
 class MindScopeProvider(OpenAICompatibleProvider):
     _DEFAULT_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
     _ENV_API_KEY = "DASHSCOPE_API_KEY"
@@ -221,10 +238,16 @@ class AnthropicProvider(BaseProvider):
         super().__init__(config)
         if not _has_anthropic:
             raise ImportError("需要安装 anthropic SDK: pip install anthropic")
-        self._client = anthropic.Anthropic(api_key=self.config.api_key)
+        self._client = (
+            anthropic.Anthropic(api_key=self.config.api_key)
+            if anthropic is not None
+            else None
+        )
 
     def chat(self, messages: List[Dict[str, str]], **kwargs: Any) -> str:
         stream = kwargs.pop("stream", False)
+        if self._client is None:
+            raise ImportError("需要安装 anthropic SDK: pip install anthropic")
         system, converted = self._convert_messages(messages)
         if stream:
             return "".join(self.chat_stream(messages, **kwargs))
@@ -243,6 +266,8 @@ class AnthropicProvider(BaseProvider):
 
     def chat_stream(self, messages: List[Dict[str, str]], **kwargs: Any) -> Iterator[str]:
         system, converted = self._convert_messages(messages)
+        if self._client is None:
+            raise ImportError("需要安装 anthropic SDK: pip install anthropic")
         stream_kwargs: Dict[str, Any] = {
             "model": self.config.model_id,
             "max_tokens": kwargs.get("max_tokens", 4096),
@@ -286,6 +311,8 @@ class OllamaProvider(BaseProvider):
 
     def chat(self, messages: List[Dict[str, str]], **kwargs: Any) -> str:
         stream = kwargs.pop("stream", False)
+        if requests is None:
+            raise ImportError("需要安装 requests: pip install requests")
         if stream:
             return "".join(self.chat_stream(messages, **kwargs))
 
@@ -303,6 +330,8 @@ class OllamaProvider(BaseProvider):
         return resp.json().get("message", {}).get("content", "")
 
     def chat_stream(self, messages: List[Dict[str, str]], **kwargs: Any) -> Iterator[str]:
+        if requests is None:
+            raise ImportError("需要安装 requests: pip install requests")
         resp = requests.post(
             f"{self._base_url}/api/chat",
             json={
@@ -330,6 +359,7 @@ class OllamaProvider(BaseProvider):
 
 PROVIDER_CLASS_MAP: Dict[ProviderType, Type[BaseProvider]] = {
     ProviderType.OPENAI: OpenAIProvider,
+    ProviderType.MINIMAX: MinimaxProvider,
     ProviderType.MINDSCOPE: MindScopeProvider,
     ProviderType.DEEPSEEK: DeepSeekProvider,
     ProviderType.ZHIPUAI: ZhipuAIProvider,
@@ -392,7 +422,7 @@ class ProviderAutoDetector:
 
     @staticmethod
     def _check_ollama() -> bool:
-        if not _has_requests:
+        if not _has_requests or requests is None:
             return False
         try:
             resp = requests.get("http://localhost:11434/api/tags", timeout=2)
@@ -649,45 +679,6 @@ class ToolRegistry:
     @property
     def all(self) -> Dict[str, BaseTool]:
         return dict(self._tools)
-
-
-# ── 记忆系统 ──────────────────────────────────────────────────────────────
-
-@dataclass
-class MemoryRecord:
-    """一条记忆记录。"""
-    type: str          # thought / action / observation / reflection / result
-    content: str
-    metadata: Dict[str, Any] = field(default_factory=dict)
-
-
-class AgentMemory:
-    """
-    智能体的记忆模块。
-    维护对话历史（messages）和内部轨迹（records）两条线。
-    """
-
-    def __init__(self) -> None:
-        self.messages: List[Message] = []
-        self.records: List[MemoryRecord] = []
-
-    def add_message(self, role: str, content: str, **kwargs: Any) -> None:
-        self.messages.append(Message(role=role, content=content, **kwargs))
-
-    def add_record(self, type_: str, content: str, **kwargs: Any) -> None:
-        self.records.append(MemoryRecord(type=type_, content=content, metadata=kwargs))
-
-    def get_recent_messages(self, n: int = 10) -> List[Message]:
-        return self.messages[-n:]
-
-    def get_trajectory(self, sep: str = "\n---\n") -> str:
-        """返回完整执行轨迹（用于提示词注入或调试）。"""
-        parts = [f"[{r.type}] {r.content}" for r in self.records]
-        return sep.join(parts)
-
-    def clear(self) -> None:
-        self.messages.clear()
-        self.records.clear()
 
 
 # ── Agent 配置 ────────────────────────────────────────────────────────────

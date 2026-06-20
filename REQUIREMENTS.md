@@ -1,6 +1,6 @@
 # HelloAgents 框架 — 需求文档
 
-> 版本: v0.8.1 | 创建日期: 2026-04-26 | 最后更新: 2026-06-06
+> 版本: v0.8.3 | 创建日期: 2026-04-26 | 最后更新: 2026-06-20
 
 ---
 
@@ -27,6 +27,8 @@
 | RFC-016 | 实践自定义工具开发，数学计算工具 | ✅ done | P1 |
 | RFC-017 | 多源搜索工具 | ✅ done | P1 |
 | RFC-018 | 工具调用链及异步工具调用框架 | ✅ done | P1 |
+| RFC-019 | 记忆系统 | ✅ done | P0 |
+| RFC-020 | Qdrant 与 Neo4j 记忆后端 | ✅ done | P0 |
 
 ---
 
@@ -759,3 +761,291 @@ FunctionCallAgent [parallel_tools=True]
 - 修改 `hello_agents_test/helloagents_test.py` — 新增 4 条并行执行测试
 - 更新 `REQUIREMENTS.md` — 本文档
 - 更新 `HELLOAGENTS_ARCHITECTURE.md` — 架构文档
+
+### RFC-019：记忆系统
+
+> 状态: ✅ done | 优先级: P0 | 开始日期: 2026-06-20 | 完成日期: 2026-06-20
+
+重构core当中的Memory模块，抛弃之前Memory作为组件/对象的写法，核心的manage功能内置在模块内部，构建MemoryTool工具。
+
+---
+
+#### 需求拆解
+
+**子需求 1 — 记忆基础设施层**: 定义统一的记忆数据结构、配置、基类和管理器入口，为四类记忆提供一致的增删改查、检索、摘要、统计、遗忘和整合能力。
+
+**子需求 2 — 四类记忆类型**: 实现 WorkingMemory、EpisodicMemory、SemanticMemory、PerceptualMemory 四种记忆类型，并分别承载临时上下文、事件经验、结构化知识和多模态数据。
+
+**子需求 3 — 存储后端抽象与轻量默认实现**: 为 SQLite 文档存储、向量存储、图存储预留统一接口；首期优先实现无外部服务依赖的本地/内存后端，Qdrant 和 Neo4j 作为可选扩展接口保留。
+
+**子需求 4 — 嵌入服务抽象与兜底实现**: 定义统一 EmbeddingService 接口，支持 DashScope、本地 Transformer 和 TF-IDF 三类嵌入方案；首期以 TF-IDF 作为无密钥兜底能力，避免测试依赖网络和真实凭证。
+
+**子需求 5 — MemoryManager 内部管理能力**: MemoryManager 负责调度四类记忆，提供 add/search/summary/stats/update/remove/forget/consolidate 等核心方法，并实现工作记忆 TTL 清理、重要性评分、时间衰减和容量约束。
+
+**子需求 6 — MemoryTool Agent 交互入口**: 构建 BaseTool 子类 MemoryTool，通过 action 参数暴露 add/search/summary/stats/update/remove/forget/consolidate 操作，让 Agent 可以通过工具调用管理记忆。
+
+**子需求 7 — 测试与文档闭环**: 为记忆数据结构、四类记忆、管理器、MemoryTool、遗忘/整合策略设计测试用例，并在实现后更新架构文档、测试文档和需求状态。
+
+---
+
+#### 初步模块拆解
+
+| 模块 | 类型 | 职责 |
+|------|------|------|
+| `hello_agents/memory/` | package | 记忆系统独立包，避免继续膨胀 `core.py` |
+| `hello_agents/memory/schema.py` | module | MemoryItem、MemoryConfig、MemoryType、MemorySearchResult 等基础结构 |
+| `hello_agents/memory/base.py` | module | BaseMemory、EmbeddingService、DocumentStore、VectorStore、GraphStore 抽象接口 |
+| `hello_agents/memory/embeddings.py` | module | TFIDFEmbedding 兜底实现，并预留 DashScope / LocalTransformer 适配类 |
+| `hello_agents/memory/stores.py` | module | InMemoryDocumentStore、SQLiteDocumentStore、InMemoryVectorStore、InMemoryGraphStore 等默认存储实现 |
+| `hello_agents/memory/types.py` | module | WorkingMemory、EpisodicMemory、SemanticMemory、PerceptualMemory 四类记忆实现 |
+| `hello_agents/memory/manager.py` | module | MemoryManager 统一调度、检索排序、遗忘策略、整合策略 |
+| `hello_agents/tools/memory.py` | BaseTool 子类 | MemoryTool，Agent 面向记忆系统的工具入口 |
+| `tests/test_memory.py` | test file | 记忆系统单元测试与工具集成测试 |
+
+---
+
+#### 实现范围约束
+
+首期实现以“可本地测试、无外部服务强依赖”为原则：
+
+- Qdrant、Neo4j、DashScope、本地 Transformer 作为可选扩展适配点，先定义接口和优雅降级，不在单元测试中要求真实服务可用。
+- SQLite 文档存储、内存向量/图存储、TF-IDF 检索作为默认可运行路径。
+- 感知记忆首期支持多模态元数据和文件后缀识别，不直接解析图像/音频内容。
+- RAGTool、RAG 检索上下文拼装和完整 RAG 生成链路不在本轮实现范围内，放入下一个需求。
+
+---
+
+#### 待确认设计问题
+
+1. ✅ Memory 系统接受新增独立包 `hello_agents/memory/`，并将 `core.py` 中 memory 相关内容替换为独立包内容。
+2. ✅ 首期以本地可测实现为主，优先快速实现和快速验证；Qdrant / Neo4j / DashScope 作为接口预留和可选依赖。
+3. ✅ MemoryTool 采用单工具多 action 形式，不拆分为多个工具。
+
+#### 已确认设计决策
+
+1. Memory 系统独立为 `hello_agents/memory/` 包，`core.py` 不再承载具体 Memory 实现。
+2. 保留向后兼容导出：`hello_agents/core.py` 可从独立包导入并重新导出 `AgentMemory`、`MemoryRecord` 等既有符号，降低对现有 Agent 的影响。
+3. 首期默认实现不依赖外部服务，使用内存存储、SQLite 文档存储和 TF-IDF 相关性计算完成可测闭环。
+4. `MemoryTool` 使用 `action` 参数分发 `add/search/summary/stats/update/remove/forget/consolidate` 操作。
+
+#### 验收标准
+
+- [x] 新增独立包 `hello_agents/memory/`，承载 Memory 数据结构、抽象接口、嵌入、存储、四类记忆和管理器。
+- [x] `core.py` 中 Memory 具体实现替换为独立包兼容导入，`AgentMemory` / `MemoryRecord` 继续可从 `hello_agents.core` 导入。
+- [x] `AgentMemory` 保持 messages、records、get_recent_messages、get_trajectory、clear 向后兼容。
+- [x] `MemoryType` 支持 working / episodic / semantic / perceptual 四类记忆。
+- [x] `MemoryItem` 自动生成 id、created_at、updated_at，并支持 importance、metadata、ttl_seconds。
+- [x] `TFIDFEmbedding` 支持本地相关性评分，无外部依赖。
+- [x] `InMemoryStore` 支持 CRUD，`SQLiteMemoryStore` 支持本地持久化。
+- [x] `WorkingMemory` 支持 TTL 清理。
+- [x] `EpisodicMemory` / `SemanticMemory` / `PerceptualMemory` 支持 add/search。
+- [x] `PerceptualMemory` 支持根据文件后缀识别 image / audio / video / text 模态。
+- [x] `MemoryManager` 支持 add/search/summary/stats/update/remove/forget/consolidate。
+- [x] `MemoryManager.search()` 支持跨类型检索、session_id 隔离、top_k 和 metadata_filter。
+- [x] `forget()` 支持 importance / time / capacity 三种遗忘策略。
+- [x] `consolidate()` 默认支持将高重要性工作记忆转换为情景记忆。
+- [x] `MemoryTool` 采用单工具多 action，支持 add/search/summary/stats/update/remove/forget/consolidate。
+- [x] `MemoryTool.to_openai_tool()` 生成可用于 Function Calling 的 schema。
+- [x] RAGTool 和完整 RAG 链路未纳入本轮实现，保留到下一需求。
+- [x] 20 条 RFC-019 测试全部通过。
+- [x] 原有 `test_core.py`、`test_tool_chain.py`、`test_calculator.py`、`test_search.py` 回归通过。
+
+#### 代码变更
+
+- 新增 `hello_agents/memory/__init__.py`
+- 新增 `hello_agents/memory/schema.py` — MemoryType / MemoryItem / MemorySearchResult / MemoryConfig / MemoryRecord
+- 新增 `hello_agents/memory/base.py` — BaseMemory / BaseMemoryStore / BaseEmbedding
+- 新增 `hello_agents/memory/embeddings.py` — TFIDFEmbedding
+- 新增 `hello_agents/memory/stores.py` — InMemoryStore / SQLiteMemoryStore
+- 新增 `hello_agents/memory/types.py` — WorkingMemory / EpisodicMemory / SemanticMemory / PerceptualMemory
+- 新增 `hello_agents/memory/manager.py` — MemoryManager / AgentMemory 兼容层
+- 新增 `hello_agents/tools/memory.py` — MemoryTool
+- 新增 `tests/test_memory.py` — RFC-019 20 条测试用例
+- 修改 `hello_agents/core.py` — 移除内联 Memory 实现，改为独立包兼容导入
+- 修改 `hello_agents/__init__.py` — 导出 Memory 系统公共符号
+- 修改 `hello_agents/tools/__init__.py` — 导出 MemoryTool
+- 修改 `hello_agents/llm.py`、`hello_agents/tools/search.py`、`hello_agents/core.py` — 可选依赖延迟校验，保证本地测试可导入
+- 更新 `ARCHITECTURE.md`、`TEST.md`、`REQUIREMENTS.md`
+
+#### 验证命令
+
+- [x] `PYTHONPATH=. python3 tests/test_memory.py`
+- [x] `PYTHONPATH=. python3 tests/test_core.py`
+- [x] `PYTHONPATH=. python3 tests/test_tool_chain.py`
+- [x] `PYTHONPATH=. python3 tests/test_calculator.py`
+- [x] `PYTHONPATH=. python3 tests/test_search.py`
+- [x] `python3 -m compileall hello_agents hello_agents_impl tests`
+
+#### 总览
+记忆系统采用四层架构
+```
+HelloAgents记忆系统
+├── 基础设施层 (Infrastructure Layer)
+│   ├── MemoryManager - 记忆管理器（统一调度和协调）
+│   ├── MemoryItem - 记忆数据结构（标准化记忆项）
+│   ├── MemoryConfig - 配置管理（系统参数设置）
+│   └── BaseMemory - 记忆基类（通用接口定义）
+├── 记忆类型层 (Memory Types Layer)
+│   ├── WorkingMemory - 工作记忆（临时信息，TTL管理）
+│   ├── EpisodicMemory - 情景记忆（具体事件，时间序列）
+│   ├── SemanticMemory - 语义记忆（抽象知识，图谱关系）
+│   └── PerceptualMemory - 感知记忆（多模态数据）
+├── 存储后端层 (Storage Backend Layer)
+│   ├── QdrantVectorStore - 向量存储（高性能语义检索）
+│   ├── Neo4jGraphStore - 图存储（知识图谱管理）
+│   └── SQLiteDocumentStore - 文档存储（结构化持久化）
+└── 嵌入服务层 (Embedding Service Layer)
+    ├── DashScopeEmbedding - 通义千问嵌入（云端API）
+    ├── LocalTransformerEmbedding - 本地嵌入（离线部署）
+    └── TFIDFEmbedding - TFIDF嵌入（轻量级兜底）
+```
+并支持四种记忆：
+- 工作记忆：类似于缓存，存储对话上下文，保障快速响应
+- 情景记忆：长期存储具体的交互事件和智能体的学习经历
+- 语义记忆：存储更为抽象的知识、概念、规则
+- 感知记忆：支持多模态，其生命周期会根据**信息的重要性**和**可用存储空间**进行动态管理
+
+#### 模块一 - MemoryTool
+MemoryTool负责与agent交互，工具需要支持以下公共方法，方便Agent进行记忆管理
+- add：添加记忆，需要有会话ID进行记忆管理，匹配文件后缀，对多模态记忆进行管理；
+- search：搜索记忆，需要在大量记忆中快速找到最相关的记忆内容，需要支持语义理解、相关性计算、结果排序等内容
+- summary：获取记忆摘要，针对某一类型记忆，快速结构化搜索，并且进行多记忆合并与摘要
+- stats：获取统计信息，对当前记忆全局内容进行快速总结
+- update：更新记忆
+- remove：删除记忆
+- forget：遗忘记忆，遗忘逻辑比较复杂，需要支持 基于重要性、基于时间、基于容量三种遗忘策略
+- consolidate：整合记忆，默认设置是将重要性超过0.7的工作记忆转换为情景记忆
+
+#### 模块二 - MemoryManager
+MemoryManager 负责内部记忆逻辑的实现
+需要支持四种记忆类型：
+- 工作记忆：关键点在于快速访问和自动清理，设置TTL机制进行自动清理；在检索中使用TF-IDF方法进行相关性计算，评分需要结合语义相关性、时间衰减和重要性权重进行计算。
+- 情景记忆：情景记忆采用了 SQLite+Qdrant 的混合存储方案，SQLite 负责结构化数据的存储和复杂查询，Qdrant 负责高效的向量检索。相关性计算采用如下公式`(向量相似度 × 0.8 + 时间近因性 × 0.2) × (0.8 + 重要性 × 0.4)`
+- 语义记忆：重点在知识的结构化表示，以及智能推理能力。使用 Neo4j 图数据库和 Qdrant 向量数据库的混合架构。既能快速进行语义检索，又能利用知识图谱进行复杂的关系推理。记忆评分公式为`(向量相似度 × 0.7 + 图相似度 × 0.3) × (0.8 + 重要性 × 0.4)`
+- 感知记忆：支持文本、图像、音频等多种模态的数据存储和检索。为不同模态的数据创建向量集合，避免了维度不匹配的问题，保证了检索的准确性。
+
+#### by the way
+下一个需求为RAG系统，需要为RAG系统的接入留好兼容性接口。
+
+### RFC-020：Qdrant 与 Neo4j 记忆后端
+
+> 状态: ✅ done | 优先级: P0 | 开始日期: 2026-06-20 | 完成日期: 2026-06-20
+
+在 RFC-019 本地记忆系统基础上，实现真实的 Qdrant 向量检索后端和 Neo4j 图存储后端，使情景记忆和语义记忆具备可用的向量召回与图关系推理能力。
+
+---
+
+#### 用户提供的本地服务配置
+
+| 服务 | 配置项 | 值 |
+|------|--------|----|
+| Qdrant | URL | `http://localhost:6333` |
+| Qdrant | API Key | 不需要 |
+| Qdrant | Collection 命名 | 偏简短 |
+| Neo4j | URI | `bolt://localhost:7687` |
+| Neo4j | Username | `neo4j` |
+| Neo4j | Password | `password123` |
+| Neo4j | Database | `neo4j` |
+
+---
+
+#### 需求拆解
+
+**子需求 1 — Qdrant 向量存储后端**: 实现 `QdrantVectorStore`，支持 collection 初始化、向量 upsert、按向量 search、按 memory_id 删除，以及服务连通性检测。
+
+**子需求 2 — Neo4j 图存储后端**: 实现 `Neo4jGraphStore`，支持节点 upsert、关系 upsert、基于 memory_id 删除节点、基于关键词/概念查询相关节点，以及服务连通性检测。
+
+**子需求 3 — 嵌入向量维度管理**: 为向量检索提供稳定的 embedding 输出。首期优先实现本地可复现的 `HashEmbedding` 或增强版 `TFIDFEmbedding` 向量化能力，后续可替换为 DashScope / Transformer embedding。
+
+**子需求 4 — 情景记忆接入 SQLite + Qdrant**: `EpisodicMemory` 保留 SQLite/内存文档存储作为结构化主存储，同时将内容向量写入 Qdrant；检索时合并 Qdrant 向量相似度、时间近因性和重要性评分。
+
+**子需求 5 — 语义记忆接入 Neo4j + Qdrant**: `SemanticMemory` 将语义内容写入 Qdrant，同时将概念、标签、关系元数据写入 Neo4j；检索时合并向量相似度和图相似度。
+
+**子需求 6 — 配置与降级机制**: 扩展 `MemoryConfig`，支持 qdrant_url、qdrant_api_key、neo4j_uri、neo4j_username、neo4j_password、neo4j_database、collection 前缀等配置；当外部服务不可用时保留 RFC-019 本地后端 fallback。
+
+**子需求 7 — 集成测试与服务实测**: 增加 Qdrant / Neo4j 集成测试，真实连接本地 Docker 服务，验证写入、检索、删除和组合评分；测试需要在服务不可用时给出清晰跳过或失败说明。
+
+---
+
+#### 初步模块拆解
+
+| 模块 | 类型 | 职责 |
+|------|------|------|
+| `hello_agents/memory/vector_stores.py` | module | `QdrantVectorStore` 与向量存储接口实现 |
+| `hello_agents/memory/graph_stores.py` | module | `Neo4jGraphStore` 与图存储接口实现 |
+| `hello_agents/memory/embeddings.py` | module | 增强 embedding 能力，提供可复现向量输出 |
+| `hello_agents/memory/schema.py` | module | 扩展 `MemoryConfig`，增加外部后端配置字段 |
+| `hello_agents/memory/types.py` | module | 改造 `EpisodicMemory` / `SemanticMemory`，接入向量和图后端 |
+| `hello_agents/memory/manager.py` | module | `MemoryManager` 支持启用外部后端和 fallback |
+| `tests/test_memory_backends.py` | test file | Qdrant / Neo4j 后端集成测试 |
+| `tests/test_memory.py` | test file | 保持 RFC-019 本地 fallback 回归测试 |
+
+---
+
+#### Collection / Label 命名建议
+
+Qdrant collection 采用简短命名：
+
+| 记忆类型 | Collection |
+|----------|------------|
+| 情景记忆 | `ha_epi` |
+| 语义记忆 | `ha_sem` |
+| 感知记忆（预留） | `ha_per` |
+
+Neo4j 初始图模型：
+
+| 节点/关系 | 用途 |
+|-----------|------|
+| `(:Memory {id, type, session_id, content, importance})` | 记忆节点 |
+| `(:Concept {name})` | 概念节点 |
+| `(:Session {id})` | 会话节点 |
+| `(Memory)-[:IN_SESSION]->(Session)` | 会话归属 |
+| `(Memory)-[:MENTIONS]->(Concept)` | 记忆提到概念 |
+| `(Memory)-[:RELATED_TO]->(Memory)` | 记忆之间的关系 |
+
+---
+
+#### 待确认设计问题
+
+1. ✅ Qdrant collection 采用 `ha_epi` / `ha_sem` / `ha_per` 这组简短命名。
+2. ✅ 首期 embedding 使用本地 deterministic hash 向量，保证不依赖云端 embedding，也便于实测 Qdrant 流程。
+3. ✅ Neo4j 首期图模型采用 `Memory / Concept / Session` 三类节点和 `IN_SESSION / MENTIONS / RELATED_TO` 三类关系。
+4. ✅ 集成测试在 Qdrant 或 Neo4j 服务不可用时直接失败，以暴露环境问题。
+
+#### 验收标准
+
+- [x] `MemoryConfig` 支持 Qdrant / Neo4j 连接配置和启用开关。
+- [x] `HashEmbedding` 输出固定维度 deterministic 向量。
+- [x] `QdrantVectorStore` 支持 health_check、collection 初始化、upsert、search、delete。
+- [x] `Neo4jGraphStore` 支持 health_check、schema 初始化、memory/concept/session 写入、概念检索、删除。
+- [x] `EpisodicMemory` 启用 Qdrant 后可写入向量并使用向量检索结果参与排序。
+- [x] `SemanticMemory` 启用 Qdrant + Neo4j 后可合并向量相似度和图相似度。
+- [x] `MemoryManager` 可通过 `MemoryConfig(enable_qdrant=True, enable_neo4j=True)` 初始化外部后端。
+- [x] 未启用外部后端时，RFC-019 本地 fallback 保持可用。
+- [x] `MemoryTool` 在外部后端启用时无需改变 action 参数。
+- [x] Qdrant `http://localhost:6333` 已真实连接测试通过。
+- [x] Neo4j `bolt://localhost:7687` / HTTP `http://localhost:7474` 已真实连接测试通过。
+- [x] 16 条 RFC-020 后端测试全部通过。
+- [x] 原有测试回归通过。
+
+#### 代码变更
+
+- 新增 `hello_agents/memory/vector_stores.py` — `QdrantVectorStore`
+- 新增 `hello_agents/memory/graph_stores.py` — `Neo4jGraphStore`
+- 新增 `tests/test_memory_backends.py` — RFC-020 16 条集成测试
+- 修改 `hello_agents/memory/schema.py` — 扩展 `MemoryConfig` 外部后端配置
+- 修改 `hello_agents/memory/embeddings.py` — 新增 `HashEmbedding`
+- 修改 `hello_agents/memory/types.py` — `EpisodicMemory` / `SemanticMemory` 接入外部后端
+- 修改 `hello_agents/memory/manager.py` — 根据 `MemoryConfig` 初始化 Qdrant / Neo4j 后端
+- 修改 `hello_agents/memory/__init__.py`、`hello_agents/__init__.py` — 导出新增后端类型
+- 更新 `ARCHITECTURE.md`、`TEST.md`、`REQUIREMENTS.md`
+
+#### 验证命令
+
+- [x] `PYTHONPATH=. python3 tests/test_memory_backends.py`（需允许 Python 访问本地 Docker 端口）
+- [x] `PYTHONPATH=. python3 tests/test_memory.py`
+- [x] `PYTHONPATH=. python3 tests/test_core.py`
+- [x] `PYTHONPATH=. python3 tests/test_tool_chain.py`
+- [x] `PYTHONPATH=. python3 tests/test_calculator.py`
+- [x] `PYTHONPATH=. python3 tests/test_search.py`
+- [x] `python3 -m compileall hello_agents hello_agents_impl tests`

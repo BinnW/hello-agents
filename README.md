@@ -2,7 +2,7 @@
 
 A lightweight, composable multi-agent framework built from scratch in Python. No heavy dependencies — just the OpenAI SDK and your creativity.
 
-Current Version: v0.8.1
+Current Version: v0.8.3
 
 ## Features
 

@@ -6,6 +6,26 @@ hello_agents — HelloAgents 框架核心层
 """
 
 from hello_agents.message import Message, MessageRole, messages_to_dicts
+from hello_agents.memory import (
+    MemoryType,
+    MemoryItem,
+    MemorySearchResult,
+    MemoryConfig,
+    BaseEmbedding,
+    BaseMemoryStore,
+    BaseMemory,
+    HashEmbedding,
+    TFIDFEmbedding,
+    InMemoryStore,
+    SQLiteMemoryStore,
+    QdrantVectorStore,
+    Neo4jGraphStore,
+    WorkingMemory,
+    EpisodicMemory,
+    SemanticMemory,
+    PerceptualMemory,
+    MemoryManager,
+)
 
 from hello_agents.core import (
     # ── Provider Layer ──
@@ -18,6 +38,7 @@ from hello_agents.core import (
     BaseProvider,
     OpenAICompatibleProvider,
     OpenAIProvider,
+    MinimaxProvider,
     MindScopeProvider,
     DeepSeekProvider,
     ZhipuAIProvider,

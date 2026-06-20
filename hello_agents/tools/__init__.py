@@ -7,5 +7,6 @@ tools — HelloAgents 自定义工具集
 
 from hello_agents.tools.calculator import CalculatorTool
 from hello_agents.tools.search import MultiSourceSearchTool
+from hello_agents.tools.memory import MemoryTool
 
-__all__ = ["CalculatorTool", "MultiSourceSearchTool"]
+__all__ = ["CalculatorTool", "MultiSourceSearchTool", "MemoryTool"]

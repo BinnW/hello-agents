@@ -131,8 +131,8 @@ def test_provider_type_enum():
     assert ha.ProviderType.OPENAI == "openai"
     assert ha.ProviderType.ANTHROPIC == "anthropic"
     assert ha.ProviderType.OLLAMA == "ollama"
-    assert len(list(ha.ProviderType)) == 7
-    print("✅ ProviderType 枚举正常 (7 种)")
+    assert len(list(ha.ProviderType)) == 8
+    print("✅ ProviderType 枚举正常 (8 种)")
 
 
 def test_provider_config():
@@ -176,7 +176,7 @@ def test_provider_factory_create():
 def test_provider_class_map():
     for pt in ha.ProviderType:
         assert pt in ha.PROVIDER_CLASS_MAP, f"{pt} 未在 PROVIDER_CLASS_MAP 中注册"
-    print("✅ PROVIDER_CLASS_MAP 完整 (7/7)")
+    print("✅ PROVIDER_CLASS_MAP 完整 (8/8)")
 
 
 def test_auto_detector_explicit():

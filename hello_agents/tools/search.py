@@ -20,7 +20,11 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
-from dotenv import load_dotenv
+try:
+    from dotenv import load_dotenv
+except ImportError:
+    def load_dotenv() -> None:
+        return None
 
 from hello_agents.core import BaseTool, ToolParameter, ToolExecuteError
 

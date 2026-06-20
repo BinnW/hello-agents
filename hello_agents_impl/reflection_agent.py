@@ -11,6 +11,7 @@ from typing import Any, Iterator
 
 from hello_agents.message import Message
 from hello_agents.core import (
+    AgentEvent,
     BaseAgent,
     FinalResultEvent,
     ReflectionEvent,

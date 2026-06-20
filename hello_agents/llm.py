@@ -1,7 +1,18 @@
 import os
-from openai import OpenAI
-from dotenv import load_dotenv
 from typing import Iterator, List, Dict
+
+try:
+    from openai import OpenAI
+    _has_openai = True
+except ImportError:
+    OpenAI = None
+    _has_openai = False
+
+try:
+    from dotenv import load_dotenv
+except ImportError:
+    def load_dotenv() -> None:
+        return None
 
 # Load environment variables from .env file
 load_dotenv()
@@ -16,19 +27,19 @@ class HelloAgentsLLM:
     def __init__(self, model: str = None, api_key: str = None, base_url: str = None, timeout: int = 30):
         """
         初始化HelloAgentsLLM实例
-        :param api_key: API密钥，默认为环境变量中的OPENAI_API_KEY
-        :param base_url: API基础URL，默认为环境变量中的OPENAI_BASE_URL
+        :param model: 模型ID，默认读取 DEEPSEEK_MODEL_ID（回退 LLM_MODEL_ID）
+        :param api_key: API密钥，默认读取 DEEPSEEK_API_KEY（回退 LLM_API_KEY）
+        :param base_url: API基础URL，默认读取 DEEPSEEK_BASE_URL（回退 LLM_BASE_URL）
         :param timeout: 超时时间，默认为60秒
         """
-        self.model = model or os.getenv("LLM_MODEL_ID")
-        self.api_key = api_key or os.getenv("LLM_API_KEY")
-        self.base_url = base_url or os.getenv("LLM_BASE_URL")
+        self.model = model or os.getenv("DEEPSEEK_MODEL_ID") or os.getenv("LLM_MODEL_ID")
+        self.api_key = api_key or os.getenv("DEEPSEEK_API_KEY") or os.getenv("LLM_API_KEY")
+        self.base_url = base_url or os.getenv("DEEPSEEK_BASE_URL") or os.getenv("LLM_BASE_URL")
         self.timeout = timeout or int(os.getenv("LLM_TIMEOUT", 60))
         
-        if not all([self.model, self.api_key, self.base_url]):
-            raise ValueError("模型ID、API密钥及服务器地址必须提供在项目根目录下的.env中")
-        
-        self.client = OpenAI(api_key=self.api_key, base_url=self.base_url, timeout=self.timeout)
+        self.client = None
+        if _has_openai and all([self.model, self.api_key, self.base_url]):
+            self.client = OpenAI(api_key=self.api_key, base_url=self.base_url, timeout=self.timeout)
 
 
 
@@ -42,6 +53,10 @@ class HelloAgentsLLM:
         """
         print(f"🧠 正在调用 {self.model} 进行思考...")
         try:
+            if self.client is None:
+                if not _has_openai:
+                    raise ImportError("需要安装 openai SDK: pip install openai")
+                raise ValueError("模型ID、API密钥及服务器地址必须提供在项目根目录下的.env中")
             response = self.client.chat.completions.create(
                 model=self.model,
                 messages=messages,
@@ -67,6 +82,10 @@ class HelloAgentsLLM:
         流式调用 LLM，逐 token yield 响应内容（不打印、不收集）。
         供 Agent.run_stream() 使用。
         """
+        if self.client is None:
+            if not _has_openai:
+                raise ImportError("需要安装 openai SDK: pip install openai")
+            raise ValueError("模型ID、API密钥及服务器地址必须提供在项目根目录下的.env中")
         response = self.client.chat.completions.create(
             model=self.model,
             messages=messages,

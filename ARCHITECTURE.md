@@ -1,6 +1,6 @@
 # HelloAgents 框架架构文档
 
-> 版本: v0.8.1 | 创建日期: 2026-04-26 | 最后更新: 2026-06-06
+> 版本: v0.8.3 | 创建日期: 2026-04-26 | 最后更新: 2026-06-20
 
 ---
 
@@ -8,548 +8,644 @@
 
 ```
 hello-agents/
-├── hello_agents/                      ← 核心框架层
-│   ├── __init__.py                  # 重新导出核心符号
-│   ├── llm.py                       # HelloAgentsLLM — OpenAI 兼容 LLM 客户端
-│   ├── message.py                   # Message 统一消息格式 (68 行)
-│   ├── core.py                      # Provider Layer + Core Layer + Events (790 行)
-│   ├── tool_chain.py                # 工具调用链 ToolChain + ToolChainManager (246 行)
-│   │   ├── Provider Layer           # 多提供商系统
-│   │   │   ├── ProviderType         — 7 种提供商标识
-│   │   │   ├── ProviderConfig       — 统一配置结构
-│   │   │   ├── BaseProvider         — 提供商标配抽象 (ABC)
-│   │   │   ├── OpenAICompatibleProvider — OpenAI 协议共享基类
-│   │   │   │   ├── OpenAIProvider
-│   │   │   │   ├── MindScopeProvider
-│   │   │   │   ├── DeepSeekProvider
-│   │   │   │   ├── ZhipuAIProvider
-│   │   │   │   └── VLLMProvider
-│   │   │   ├── AnthropicProvider    — Anthropic SDK 独立实现
-│   │   │   ├── OllamaProvider       — Ollama HTTP 独立实现
-│   │   │   ├── ProviderFactory      — 工厂模式创建
-│   │   │   ├── ProviderAutoDetector — 三级优先级自动检测
-│   │   │   └── LLMHub               — 对外统一中枢入口
-│   │   │
-│   │   ├── Core Layer               # 核心抽象层
-│   │   │   ├── BaseTool             — 工具基类 (ABC)
-│   │   │   ├── FunctionTool         — 函数包装工具
-│   │   │   ├── ToolRegistry         — 工具注册中心
-│   │   │   ├── AgentMemory          — 记忆模块
-│   │   │   ├── MemoryRecord         — 记忆记录
-│   │   │   ├── AgentConfig          — 配置数据类
-│   │   │   └── BaseAgent            — 智能体基类 (ABC)
-│   │   │
-│   │   └── Event Layer              # 流式事件系统 (v0.3.0)
-│   │       ├── AgentEvent           — 事件基类
-│   │       ├── LLMTokenEvent        — Token 流
-│   │       ├── ThoughtEvent         — 思考内容
-│   │       ├── ActionEvent          — 工具调用
-│   │       ├── ObservationEvent     — 工具结果
-│   │       ├── PlanEvent            — 规划步骤
-│   │       ├── ReflectionEvent      — 反思反馈
-│   │       ├── SubTaskEvent         — 子任务
-│   │       └── FinalResultEvent     — 最终结果
-│   │
-│   └── tools/                       ← 内置工具集 (v0.8.0 并入框架)
+├── hello_agents/                    # 核心框架包
+│   ├── __init__.py                  # 重新导出核心框架符号
+│   ├── llm.py                       # HelloAgentsLLM: OpenAI 兼容 LLM 客户端
+│   ├── message.py                   # Message / MessageRole / messages_to_dicts
+│   ├── core.py                      # Provider Layer + Core Layer + Event Layer + BaseAgent
+│   ├── tool_chain.py                # ToolChainStep + ToolChain + ToolChainManager
+│   ├── memory/                      # 独立记忆系统
+│   │   ├── __init__.py              # 记忆系统公共导出
+│   │   ├── schema.py                # MemoryType / MemoryItem / MemoryConfig / MemoryRecord
+│   │   ├── base.py                  # BaseMemory / BaseMemoryStore / BaseEmbedding
+│   │   ├── embeddings.py            # TFIDFEmbedding 及嵌入扩展点
+│   │   ├── stores.py                # InMemoryStore / SQLiteMemoryStore
+│   │   ├── vector_stores.py         # QdrantVectorStore
+│   │   ├── graph_stores.py          # Neo4jGraphStore
+│   │   ├── types.py                 # Working / Episodic / Semantic / Perceptual Memory
+│   │   └── manager.py               # MemoryManager / AgentMemory 兼容层
+│   └── tools/                       # 内置工具集
 │       ├── __init__.py
-│       ├── calculator.py            # 数学计算工具 CalculatorTool
-│       └── search.py                # 多源搜索工具 MultiSourceSearchTool
+│       ├── calculator.py            # CalculatorTool
+│       ├── memory.py                # MemoryTool
+│       └── search.py                # MultiSourceSearchTool
 │
-├── hello_agents_impl/              ← Agent 模式实现层
-│   ├── __init__.py                  # 重新导出所有 Agent + 框架符号
-│   ├── factory.py                   # create_agent() 表驱动工厂函数 (116 行)
-│   ├── react_agent.py               # ReActAgent (134 行)
-│   ├── plan_solve_agent.py          # PlanAndSolveAgent (108 行)
-│   ├── reflection_agent.py          # ReflectionAgent (107 行)
-│   ├── orchestrator_agent.py        # OrchestratorAgent (136 行)
-│   ├── simple_agent.py              # SimpleAgent (179 行)  ← v0.3.0
-│   └── function_call_agent.py       # FunctionCallAgent (311 行) ← v0.4.0
+├── hello_agents_impl/               # Agent 模式实现层
+│   ├── __init__.py                  # 重新导出 Agent 与框架符号
+│   ├── factory.py                   # create_agent() 表驱动工厂函数
+│   ├── simple_agent.py              # SimpleAgent
+│   ├── react_agent.py               # ReActAgent
+│   ├── reflection_agent.py          # ReflectionAgent
+│   ├── plan_solve_agent.py          # PlanAndSolveAgent
+│   ├── orchestrator_agent.py        # OrchestratorAgent
+│   └── function_call_agent.py       # FunctionCallAgent
 │
-├── tests/                           ← 测试
-│   ├── __init__.py
-│   ├── test_core.py                # 65 条自测用例
-│   ├── test_tool_chain.py          # 22 条工具调用链测试
-│   ├── test_calculator.py          # 17 条数学计算工具测试
-│   └── test_search.py              # 10 条多源搜索工具测试
+├── tests/                           # 测试套件
+│   ├── test_core.py
+│   ├── test_tool_chain.py
+│   ├── test_calculator.py
+│   └── test_search.py
 │
-├── examples/                        ← 示例脚本
-│   ├── hello_agents_ins.py
-│   ├── autogen_ins.py
-│   ├── langgraph_prac.py
-│   └── lg_prac.py
-│
+├── examples/                        # 示例脚本
 ├── README.md
 ├── pyproject.toml
 ├── REQUIREMENTS.md
-├── ARCHITECTURE.md                # 本文档
+├── ARCHITECTURE.md
 ├── TEST.md
 └── AGENTS.md
 ```
 
+### 分层边界
+
+```
+hello_agents/llm.py
+  └── HelloAgentsLLM
+        ↑ 被 OpenAICompatibleProvider 和 BaseAgent 默认构造路径使用
+
+hello_agents/core.py
+  ├── Provider Layer
+  │   ├── ProviderType / ProviderConfig
+  │   ├── BaseProvider / OpenAICompatibleProvider
+  │   ├── 8 个 Provider 实现
+  │   ├── ProviderFactory / ProviderAutoDetector
+  │   └── LLMHub
+  ├── Core Layer
+  │   ├── ToolParameter / BaseTool / FunctionTool / ToolRegistry
+  │   ├── AgentConfig
+  │   ├── 从 hello_agents.memory 兼容导出 MemoryRecord / AgentMemory
+  │   └── BaseAgent
+  └── Event Layer
+      └── 9 种 AgentEvent
+
+hello_agents/tool_chain.py
+  └── ToolChainStep / ToolChain / ToolChainManager
+
+hello_agents/memory/
+  ├── schema.py / base.py
+  ├── embeddings.py / stores.py
+  ├── vector_stores.py / graph_stores.py
+  ├── types.py
+  └── manager.py
+
+hello_agents_impl/
+  └── 6 种 Agent 模式 + create_agent()
+```
+
 ### 设计原则
 
-1. **分层清晰**: Framework 层提供可复用的抽象，Impl 层基于抽象实现具体 Agent 模式
-2. **依赖注入**: LLM、ToolRegistry、AgentConfig 均可从外部注入
-3. **单一入口**: `BaseAgent.run(task) → str` 是所有 Agent 的统一同步入口
-4. **双模式运行**: 每种 Agent 同时提供 `_run_impl()` (返回 str) 和 `_run_impl_stream()` (yield AgentEvent)
-5. **Pythonic**: 使用 dataclass、ABC、Iterator 等 Python 特性
-
-### 依赖关系
-
-```
-HelloAgentsLLM (hello_agents/llm.py)
-      ↑
-hello_agents/core.py
-  ├── message.py (独立模块，被 core.py re-export)
-  ├── Provider Layer (LLMHub → 7 个 Provider)
-  ├── Core Layer (Tool/Registry/Memory/Config/BaseAgent)
-  └── Event Layer (9 种 AgentEvent)
-      ↑
-hello_agents_impl/ (6 种 Agent 模式 + factory)
-      ↑
-外部使用者 (import hello_agents_impl)
-```
+1. **框架层与实现层分离**: `hello_agents` 提供可复用抽象，`hello_agents_impl` 只实现具体 Agent 模式。
+2. **依赖注入优先**: `BaseAgent` 支持注入 `llm`、`AgentConfig`、`ToolRegistry`；`create_agent()` 当前按 kwargs 构造 `HelloAgentsLLM` 和 `AgentConfig`。
+3. **统一同步入口**: 所有 Agent 都通过 `BaseAgent.run(task) -> str` 对外提供同步执行能力。
+4. **事件化流式入口**: 所有 Agent 都提供 `run_stream(task) -> Iterator[AgentEvent]`。其中 ReAct/Simple/Plan/Reflection 可产出 LLM token 事件；FunctionCallAgent 的流式入口主要产出工具调用与结果事件，并不等价于 OpenAI token streaming。
+5. **工具能力内聚**: 单个工具由 `BaseTool` 描述，工具集合由 `ToolRegistry` 管理，有序流水线由 `ToolChain` 管理。
 
 ---
 
 ## 二、组件设计
 
-### 2.1 Message (`@dataclass`) — 独立模块 `message.py`
+### 2.1 Message
 
-统一消息格式，屏蔽 OpenAI API 格式差异。提供 `messages_to_dicts()` 桥接到 API 所需的 dict 格式。
+`hello_agents/message.py` 定义框架内部统一消息格式，并通过 `messages_to_dicts()` 转换为 OpenAI 兼容 dict 列表。
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
 | role | str | system / user / assistant / tool |
 | content | str | 消息内容 |
-| name | Optional[str] | 工具名称（tool 角色使用） |
-| tool_call_id | Optional[str] | 工具调用 ID（OpenAI 兼容） |
-| timestamp | float | 创建时间戳（自动） |
-| metadata | Dict[str, Any] | 附加元数据 |
+| name | Optional[str] | 工具名称，常用于 tool 角色 |
+| tool_call_id | Optional[str] | OpenAI tool call ID |
+| timestamp | float | 创建时间戳 |
+| metadata | Dict[str, Any] | 扩展元数据 |
 
-`MessageRole` 枚举限制四种合法角色，非法角色在构造时抛出 `ValueError`。
+`MessageRole` 枚举限制合法角色；非法角色在 `Message.__post_init__()` 中抛出 `ValueError`。
 
-### 2.2 工具系统
+### 2.2 LLM 客户端与模型中枢
+
+当前仓库存在两条模型调用路径：
+
+| 组件 | 文件 | 职责 |
+|------|------|------|
+| `HelloAgentsLLM` | `hello_agents/llm.py` | OpenAI 兼容客户端，直接持有 `openai.OpenAI` client |
+| `LLMHub` | `hello_agents/core.py` | 多 Provider 中枢，通过 `ProviderFactory` 创建具体 provider |
+
+`BaseAgent` 默认构造 `HelloAgentsLLM`。如果外部显式注入 `LLMHub`，普通 Agent 可通过 `think()` / `stream_think()` 使用它；`FunctionCallAgent` 仅支持 `HelloAgentsLLM` 或 OpenAI 兼容 Provider 包装出的底层 OpenAI client。
+
+注意：`HelloAgentsLLM.think()` 的实现默认偏流式收集；即使传入 `stream=False`，当前实现仍按 chunk 迭代响应对象。架构层应将它视作“OpenAI 兼容基础客户端”，而不是完整的多 Provider 抽象。
+
+### 2.3 Provider Layer
+
+Provider Layer 位于 `hello_agents/core.py`，当前支持 8 种提供商：
 
 ```
-ToolParameter (@dataclass)          ← v0.5.0
+BaseProvider (ABC)
+├── OpenAICompatibleProvider
+│   ├── OpenAIProvider        (OPENAI_API_KEY)
+│   ├── MinimaxProvider       (MINIMAX_API_KEY)
+│   ├── MindScopeProvider     (DASHSCOPE_API_KEY)
+│   ├── DeepSeekProvider      (DEEPSEEK_API_KEY)
+│   ├── ZhipuAIProvider       (ZHIPUAI_API_KEY)
+│   └── VLLMProvider          (VLLM_API_KEY, local default)
+├── AnthropicProvider         (ANTHROPIC_API_KEY)
+└── OllamaProvider            (local HTTP API)
+```
+
+| ProviderType | API 协议 | SDK/客户端 | 默认 base_url |
+|--------------|----------|------------|---------------|
+| openai | OpenAI | `openai` | `https://api.openai.com/v1` |
+| minimax | OpenAI 兼容 | `openai` | `https://api.minimaxi.com/v1` |
+| mindscope | OpenAI 兼容 | `openai` | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
+| deepseek | OpenAI 兼容 | `openai` | `https://api.deepseek.com/v1` |
+| zhipuai | OpenAI 兼容 | `openai` | `https://open.bigmodel.cn/api/paas/v4` |
+| anthropic | Anthropic 原生 | `anthropic` | 由 SDK 管理 |
+| vllm | OpenAI 兼容 | `openai` | `http://localhost:8000/v1` |
+| ollama | Ollama 原生 | `requests` | `http://localhost:11434` |
+
+`ProviderAutoDetector.detect()` 的优先级：
+
+1. 显式传入 `provider_type`
+2. 按 `_ENV_KEY_MAP` 顺序检测环境变量：`OPENAI_API_KEY`、`MINIMAX_API_KEY`、`DASHSCOPE_API_KEY`、`DEEPSEEK_API_KEY`、`ZHIPUAI_API_KEY`、`ANTHROPIC_API_KEY`、`VLLM_API_KEY`
+3. 检测本地 Ollama：`GET http://localhost:11434/api/tags`
+4. 均不可用时抛出 `RuntimeError`
+
+### 2.4 工具系统
+
+```
+ToolParameter
   ├── name: str
   ├── type: str = "string"
   ├── description: str = ""
   ├── required: bool = False
   └── default: Any = None
 
-BaseTool (ABC)
-  ├── name: str
-  ├── description: str
-  ├── parameters: List[ToolParameter]  ← v0.5.0
-  ├── execute(**kwargs) → str
-  └── to_openai_tool() → Dict         ← v0.5.0 补全实现
+BaseTool
+  ├── execute(**kwargs) -> str
+  ├── async_execute(**kwargs) -> str
+  └── to_openai_tool() -> Dict[str, Any]
 
 FunctionTool(BaseTool)
-  ├── 包装普通函数 callable
-  └── 支持传入 ToolParameter 列表     ← v0.5.0
+  └── 将普通 callable 包装为工具
 
 ToolRegistry
-  ├── register(tool) / register_func(fn)
-  ├── get(name) → BaseTool
-  ├── execute(name, **kwargs) → str
-  └── list_descriptions() → str
+  ├── register(tool)
+  ├── register_func(fn)
+  ├── get(name)
+  ├── execute(name, **kwargs)
+  ├── async_execute(name, **kwargs)
+  ├── async_execute_all(calls)
+  ├── list_descriptions()
+  └── all
 ```
 
-每个工具是独立对象，通过 ToolRegistry 统一管理。异常统一包装为 `ToolExecuteError`。
+`BaseTool.async_execute()` 默认使用 `asyncio.to_thread()` 包装同步 `execute()`，子类可覆写为原生异步实现。`ToolRegistry.async_execute_all()` 使用 `asyncio.gather()` 并行执行多个工具调用，并保持输入顺序返回。
 
-`to_openai_tool()` 在定义了 `parameters` 时生成精确的 JSON Schema（含类型、描述、必填、默认值），否则回退到默认 `input: string` 单一参数 schema。
+`to_openai_tool()` 根据 `ToolParameter` 生成 OpenAI function calling schema；未声明参数时回退到单个 `input: string` 参数。
 
-### 2.3 AgentMemory
+### 2.5 ToolChain
 
-维护两条数据线：
+`hello_agents/tool_chain.py` 提供有序工具流水线能力，用于把多个工具串联成固定流程。
+
+```
+ToolChainStep
+  ├── tool_name: str
+  └── param_mapping: Dict[str, str]
+
+ToolChain
+  ├── execute(**initial_kwargs) -> str
+  ├── async_execute(**initial_kwargs) -> str
+  └── _resolve_params(...)
+
+ToolChainManager
+  ├── register(chain)
+  ├── get(name)
+  ├── execute(name, **initial_kwargs)
+  ├── async_execute(name, **initial_kwargs)
+  ├── remove(name)
+  ├── list_names()
+  └── all
+```
+
+`param_mapping` 支持以下引用：
+
+| 引用 | 含义 |
+|------|------|
+| `$input` | 初始输入 kwargs；若存在同名参数则取同名值，否则转为字符串 |
+| `$prev` | 前一步工具输出 |
+| `$N` | 第 N 步输出，0-indexed |
+| 普通字符串 | 作为字面值传入 |
+
+当某一步没有显式 `param_mapping` 时：第一步直接接收初始 kwargs；后续步骤优先把前一步输出传给目标工具的第一个 `ToolParameter`，否则传给默认 `input` 参数。
+
+### 2.6 Memory Layer
+
+RFC-019 将记忆系统从 `hello_agents/core.py` 中拆出为独立包 `hello_agents/memory/`。`core.py` 不再承载具体 Memory 实现，只从独立包重新导出 `MemoryRecord` 和 `AgentMemory`，保证已有 Agent 的 `self.memory.add_message()`、`add_record()`、`get_trajectory()`、`clear()` 调用保持兼容。
+
+#### 2.6.1 基础结构
+
+| 结构 | 文件 | 职责 |
+|------|------|------|
+| `MemoryType` | `memory/schema.py` | working / episodic / semantic / perceptual 四种记忆类型 |
+| `MemoryItem` | `memory/schema.py` | 标准记忆项，包含 id、type、content、session_id、importance、metadata、timestamps、ttl |
+| `MemorySearchResult` | `memory/schema.py` | 检索结果，绑定 MemoryItem、score、reason |
+| `MemoryConfig` | `memory/schema.py` | TTL、容量、整合阈值、遗忘策略参数 |
+| `MemoryRecord` | `memory/schema.py` | Agent 执行轨迹记录，兼容旧版 AgentMemory.records |
+
+#### 2.6.2 抽象接口
+
+| 接口 | 文件 | 职责 |
+|------|------|------|
+| `BaseMemory` | `memory/base.py` | 单类记忆的 add/search/update/remove/summary/stats/forget 操作 |
+| `BaseMemoryStore` | `memory/base.py` | 记忆项持久化接口 |
+| `BaseEmbedding` | `memory/base.py` | 文本向量化 / 相似度计算接口 |
+
+首期实现以本地可测为主，默认路径不依赖 Qdrant、Neo4j、DashScope 或网络服务。外部存储和云端嵌入只保留接口扩展点。
+
+#### 2.6.3 默认实现
+
+| 模块 | 默认实现 | 说明 |
+|------|----------|------|
+| `embeddings.py` | `TFIDFEmbedding` | 轻量 TF-IDF 相关性计算，用作无密钥兜底 |
+| `stores.py` | `InMemoryStore` | 默认单测和快速运行后端 |
+| `stores.py` | `SQLiteMemoryStore` | 本地结构化持久化后端 |
+| `types.py` | `WorkingMemory` | TTL 自动清理，评分结合文本相关性、时间衰减、重要性 |
+| `types.py` | `EpisodicMemory` | 面向事件经验，评分结合相关性、时间近因性、重要性 |
+| `types.py` | `SemanticMemory` | 面向概念规则，首期用本地图元数据和 TF-IDF 检索模拟结构化知识 |
+| `types.py` | `PerceptualMemory` | 记录文本、图像、音频等模态元数据和文件后缀，不解析二进制内容 |
+
+#### 2.6.4 外部后端增强
+
+RFC-020 在 RFC-019 本地记忆系统基础上新增真实外部后端：
+
+| 模块 | 实现 | 职责 |
+|------|------|------|
+| `vector_stores.py` | `QdrantVectorStore` | 管理 Qdrant collection，支持 upsert/search/delete/health_check |
+| `graph_stores.py` | `Neo4jGraphStore` | 管理 Neo4j 节点和关系，支持 upsert/search/delete/health_check |
+| `embeddings.py` | `HashEmbedding` | 本地 deterministic 向量输出，用于无云端依赖地实测 Qdrant 流程 |
+| `schema.py` | `MemoryConfig` 扩展字段 | 保存 Qdrant / Neo4j 连接配置和 collection 命名 |
+
+本地服务配置：
+
+| 服务 | 配置 |
+|------|------|
+| Qdrant | `http://localhost:6333`，无 API key |
+| Neo4j | `bolt://localhost:7687`，username=`neo4j`，password=`password123`，database=`neo4j` |
+
+Qdrant collection 命名：
+
+| 记忆类型 | Collection |
+|----------|------------|
+| 情景记忆 | `ha_epi` |
+| 语义记忆 | `ha_sem` |
+| 感知记忆（预留） | `ha_per` |
+
+Neo4j 图模型：
+
+| 节点/关系 | 用途 |
+|-----------|------|
+| `(:Memory {id, type, session_id, content, importance})` | 记忆节点 |
+| `(:Concept {name})` | 概念节点 |
+| `(:Session {id})` | 会话节点 |
+| `(Memory)-[:IN_SESSION]->(Session)` | 会话归属 |
+| `(Memory)-[:MENTIONS]->(Concept)` | 记忆提到概念 |
+| `(Memory)-[:RELATED_TO]->(Memory)` | 记忆之间的关系 |
+
+外部后端启用方式：
+
+1. `MemoryConfig.enable_qdrant=True` 时，`EpisodicMemory` 和 `SemanticMemory` 将内容向量写入 Qdrant。
+2. `MemoryConfig.enable_neo4j=True` 时，`SemanticMemory` 将概念、标签和关系元数据写入 Neo4j。
+3. 当外部后端未启用时，继续使用 RFC-019 的本地 store + embedding fallback。
+4. 集成测试默认要求本地 Docker 服务可用；服务不可用时直接失败，以暴露环境问题。
+
+#### 2.6.5 MemoryManager
+
+`MemoryManager` 位于 `memory/manager.py`，统一调度四类记忆：
+
+```python
+class MemoryManager:
+    def add(...)
+    def search(...)
+    def summary(...)
+    def stats(...)
+    def update(...)
+    def remove(...)
+    def forget(...)
+    def consolidate(...)
+```
+
+关键行为：
+
+1. `add()` 根据 `memory_type` 或文件后缀选择目标记忆类型。
+2. `search()` 跨类型检索并按 score 排序，支持 session_id、memory_type、top_k、metadata_filter。
+3. `forget()` 支持基于重要性、时间和容量的遗忘策略。
+4. `consolidate()` 默认将重要性超过 `0.7` 的工作记忆转换为情景记忆。
+5. `AgentMemory` 作为兼容层保留 messages 和 records 两条线，并可组合 `MemoryManager` 承接更完整的记忆管理能力。
+6. RFC-020 后，`MemoryManager` 可根据 `MemoryConfig` 初始化 Qdrant / Neo4j 外部后端并注入对应记忆类型。
+
+#### 2.6.6 MemoryTool
+
+`hello_agents/tools/memory.py` 提供 `MemoryTool`，采用单工具多 action 设计：
+
+| action | 行为 |
+|--------|------|
+| `add` | 添加记忆 |
+| `search` | 搜索记忆 |
+| `summary` | 获取摘要 |
+| `stats` | 获取统计信息 |
+| `update` | 更新记忆 |
+| `remove` | 删除记忆 |
+| `forget` | 执行遗忘策略 |
+| `consolidate` | 整合工作记忆到长期记忆 |
+
+RAGTool、RAG 检索上下文拼装和完整 RAG 生成链路不属于 RFC-019，本轮不实现。
+
+### 2.7 AgentMemory 兼容层
+
+`AgentMemory` 维护两条数据线：
 
 | 线路 | 类型 | 用途 |
 |------|------|------|
 | messages | `List[Message]` | 对话上下文 |
-| records | `List[MemoryRecord]` | 内部轨迹（思考/行动/观察） |
+| records | `List[MemoryRecord]` | 内部轨迹，如 task / action / observation / result |
 
-提供 `get_trajectory()` 输出完整执行轨迹，便于提示词注入和调试。
+`get_trajectory()` 可输出完整轨迹，供调试或提示词注入使用。
 
-### 2.4 BaseAgent
+### 2.8 BaseAgent
 
 ```python
 class BaseAgent(ABC):
-    # 构造
     def __init__(self, llm=None, config=None, tool_registry=None)
 
-    # 同步入口
-    def run(self, task: str) -> str              # 统一入口，重置步骤+写入 memory
-    def _run_impl(self, task: str) -> str        # 子类实现具体逻辑
+    def run(self, task: str) -> str
+    def _run_impl(self, task: str) -> str
 
-    # 流式入口 (v0.3.0)
     def run_stream(self, task: str) -> Iterator[AgentEvent]
     def _run_impl_stream(self, task: str) -> Iterator[AgentEvent]
 
-    # 内部辅助
-    def _llm_call(self, messages) -> str          # 封装 LLM 调用
-    def _llm_call_stream(self, messages) -> Iterator[AgentEvent]  # 流式 LLM 调用
-    def _step_check(self) -> None                 # 步骤递增 + 超限检查
+    def _llm_call(self, messages, **override) -> str
+    def _llm_call_stream(self, messages, **override) -> Iterator[AgentEvent]
+    def _step_check(self) -> None
 ```
 
-### 2.5 流式事件系统 (v0.3.0)
+`run()` 会重置步骤计数、写入 user message 和 task record，再调用子类 `_run_impl()`。`run_stream()` 使用相同生命周期，但由子类 `_run_impl_stream()` 逐步产出 `AgentEvent`。
 
-9 种事件类型，覆盖 Agent 执行全流程：
+### 2.9 Event Layer
 
 | 事件类型 | 字段 | 用途 |
-|---------|------|------|
+|----------|------|------|
 | `AgentEvent` | type | 事件基类 |
-| `LLMTokenEvent` | token | LLM 单个 token |
-| `ThoughtEvent` | content, step | 思考/推理 |
+| `LLMTokenEvent` | token | LLM token 或文本块 |
+| `ThoughtEvent` | content, step | 思考/模型回复 |
 | `ActionEvent` | tool_name, tool_input, step | 工具调用 |
 | `ObservationEvent` | content, tool_name, step | 工具结果 |
-| `PlanEvent` | steps | 规划步骤列表 |
+| `PlanEvent` | steps | 规划步骤 |
 | `ReflectionEvent` | feedback, iteration | 反思反馈 |
-| `SubTaskEvent` | agent_name, sub_task, result | 子任务 |
+| `SubTaskEvent` | agent_name, sub_task, result | 子任务执行结果 |
 | `FinalResultEvent` | result | 最终结果 |
 
-事件流示例（ReActAgent）：
+典型 ReAct 流程：
+
 ```
-LLMTokenEvent* → ThoughtEvent → ActionEvent → ObservationEvent → ... → FinalResultEvent
+LLMTokenEvent* -> ThoughtEvent -> ActionEvent -> ObservationEvent -> ... -> FinalResultEvent
 ```
 
-### 2.6 六种 Agent 模式
+FunctionCallAgent 的事件流更接近：
 
-| 模式 | 适用场景 | 核心循环 | 新增版本 |
-|------|---------|---------|----------|
-| ReActAgent | 需要工具调用的多步推理 | Thought → Action → Observation → ... → Finish | v0.1.0 |
-| PlanAndSolveAgent | 复杂任务分解执行 | Planner 分解 → Executor 逐步执行 | v0.1.0 |
-| ReflectionAgent | 代码生成、写作等需自省 | 生成 → 反思 → 优化 → 迭代 | v0.1.0 |
-| OrchestratorAgent | 多角色协作 | 拆解 → 分派子Agent → 汇总 | v0.1.0 |
-| SimpleAgent | 通用对话、快速原型 | 自由对话 + 可选工具（文本解析） | v0.3.0 |
-| FunctionCallAgent | 需要可靠工具调用 | 自由对话 + OpenAI 原生 function calling | v0.4.0 |
+```
+ActionEvent* -> ObservationEvent* -> ThoughtEvent -> FinalResultEvent
+```
+
+### 2.10 六种 Agent 模式
+
+| 模式 | 适用场景 | 核心循环 |
+|------|----------|----------|
+| `SimpleAgent` | 通用对话、快速原型 | 自由对话，可选 `Tool: Name[input]` 文本工具调用 |
+| `ReActAgent` | 多步推理和工具使用 | Thought -> Action -> Observation -> Finish |
+| `PlanAndSolveAgent` | 复杂任务分解 | Planner 生成计划 -> Executor 逐步执行 |
+| `ReflectionAgent` | 代码生成、写作优化 | 生成 -> 反思 -> 优化 -> 迭代 |
+| `OrchestratorAgent` | 多智能体协作 | 协调者生成 JSON 调度计划 -> 子 Agent 顺序执行 -> 汇总 |
+| `FunctionCallAgent` | 可靠工具调用 | OpenAI native function calling -> 工具结果回填 -> 最终回答 |
 
 #### Agent 模式对比
 
-| 特性 | FunctionCallAgent | SimpleAgent | ReActAgent | PlanAndSolveAgent | ReflectionAgent |
-|------|-------------------|-------------|------------|-------------------|-----------------|
-| 格式约束 | 无（模型自动） | 无（自由对话） | 严格（Thought/Action） | 计划/执行阶段 | 生成/反思/优化 |
-| 工具调用 | OpenAI native function calling | `Tool: Name[input]` | `Action: Name[input]` | 无 | 无 |
-| 工具调用可靠性 | 高（结构化 JSON） | 中（依赖 LLM 格式遵循） | 中（依赖 LLM 格式遵循） | — | — |
-| 便利方法 | — | chat / chat_stream / use_tool | — | — | — |
-| 可扩展钩子 | 4 (tool schemas/content/args/types) | 3 (prompt/parse/execute) | 1 (parse_action) | 0 | 0 |
+| 特性 | FunctionCallAgent | SimpleAgent | ReActAgent | PlanAndSolveAgent | ReflectionAgent | OrchestratorAgent |
+|------|-------------------|-------------|------------|-------------------|-----------------|-------------------|
+| 格式约束 | 模型 tool_calls | 自由对话 | Thought/Action | Python list 计划 | 生成/反思/优化 | JSON 调度计划 |
+| 工具调用 | OpenAI native | `Tool: Name[input]` | `Action: Name[input]` | 无 | 无 | 子 Agent 调用 |
+| 调用可靠性 | 高 | 中 | 中 | 不涉及 | 不涉及 | 依赖 JSON 计划 |
+| 流式特点 | 事件化工具流程 | token + 事件 | token + 事件 | token + 计划事件 | token + 反思事件 | 计划 + 子任务事件 |
+| 可扩展钩子 | tool schemas / content / args / types | prompt / parse / execute | parse_action | 计划解析 | 迭代提示词 | plan parsing / sub_agents |
 
-#### FunctionCallAgent (v0.4.0)
+### 2.11 FunctionCallAgent
 
-基于 OpenAI 原生 function calling 机制。通过 `_call_with_tools()` 直接调用 OpenAI API 传入 tools 参数，模型返回 `tool_calls`（结构化 JSON），省去文本解析环节。
+`FunctionCallAgent` 直接调用底层 OpenAI-compatible client 的 `chat.completions.create(..., tools=...)`，让模型返回结构化 `tool_calls`。
+
+核心方法：
 
 ```python
-class FunctionCallAgent(BaseAgent):
-    # RFC-014 核心方法
-    def _build_tool_schemas()            # 工具 → OpenAI function schema
-    def _extract_message_content(msg)    # 安全提取 content
-    def _parse_function_call_arguments() # JSON → dict
-    def _convert_parameter_types()      # str → int/float/bool
+def _build_tool_schemas() -> List[Dict[str, Any]]
+def _extract_message_content(message) -> str
+def _parse_function_call_arguments(arguments) -> Dict[str, Any]
+def _convert_parameter_types(params) -> Dict[str, Any]
+def _get_openai_client() -> tuple[Any, str]
+def _execute_tool_calls_parallel(tool_calls) -> List[tuple]
 ```
 
-### 2.7 Provider Layer (多提供商系统)
+当 `AgentConfig.parallel_tools=True` 且同轮存在多个 tool call 时，FunctionCallAgent 会通过 `ToolRegistry.async_execute_all()` 并行执行工具。
 
-#### 类继承关系
+### 2.12 工厂函数
 
-```
-BaseProvider (ABC)
-├── OpenAICompatibleProvider  ← 复用 openai SDK
-│   ├── OpenAIProvider        (env: OPENAI_API_KEY)
-│   ├── MindScopeProvider     (env: DASHSCOPE_API_KEY)
-│   ├── DeepSeekProvider      (env: DEEPSEEK_API_KEY)
-│   ├── ZhipuAIProvider       (env: ZHIPUAI_API_KEY)
-│   └── VLLMProvider          (local: http://localhost:8000/v1)
-├── AnthropicProvider         ← 使用 anthropic SDK
-└── OllamaProvider            ← 使用 requests HTTP 直连
-```
+`hello_agents_impl/factory.py` 使用 `_AgentPattern` 注册表创建 6 种 Agent：
 
-#### 产品差异矩阵
-
-| 提供商 | API 协议 | SDK/客户端 | 默认 base_url |
-|--------|---------|-----------|---------------|
-| OpenAI | OpenAI | `openai` | `https://api.openai.com/v1` |
-| MindScope | OpenAI 兼容 | `openai` | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
-| DeepSeek | OpenAI 兼容 | `openai` | `https://api.deepseek.com/v1` |
-| 智谱AI | OpenAI 兼容 | `openai` | `https://open.bigmodel.cn/api/paas/v4` |
-| Anthropic | Anthropic 原生 | `anthropic` | — |
-| VLLM | OpenAI 兼容 | `openai` | `http://localhost:8000/v1` |
-| Ollama | Ollama 原生 | `requests` | `http://localhost:11434` |
-
-#### ProviderAutoDetector 优先级
-
-1. 显式传入 `provider_type` — 直接使用
-2. 检测专属环境变量 `*_API_KEY` — 按序：OPENAI → DASHSCOPE → DEEPSEEK → ZHIPUAI → ANTHROPIC
-3. 检测本地 Ollama 服务 — `GET http://localhost:11434/api/tags`
-4. 以上均无 — 抛出 `RuntimeError`
-
-### 2.8 工厂函数 (表驱动, v0.8.1 重构)
-
-使用 `_AgentPattern` dataclass 注册表 + `_AGENT_PATTERNS` 字典替代 if/elif 链。新增 Agent 模式只需在表中添加一行：
-
-```
+```python
 _AGENT_PATTERNS = {
     "function_call": _AgentPattern(cls=FunctionCallAgent, param_defaults={"max_turns": 5, "system_prompt": ""}),
-    "simple":       _AgentPattern(cls=SimpleAgent,       param_defaults={"max_turns": 5, "system_prompt": ""}),
-    "react":        _AgentPattern(cls=ReActAgent),
-    "plan_solve":   _AgentPattern(cls=PlanAndSolveAgent),
-    "reflection":   _AgentPattern(cls=ReflectionAgent,    param_defaults={"max_iterations": 3}),
+    "simple": _AgentPattern(cls=SimpleAgent, param_defaults={"max_turns": 5, "system_prompt": ""}),
+    "react": _AgentPattern(cls=ReActAgent),
+    "plan_solve": _AgentPattern(cls=PlanAndSolveAgent),
+    "reflection": _AgentPattern(cls=ReflectionAgent, param_defaults={"max_iterations": 3}),
     "orchestrator": _AgentPattern(cls=OrchestratorAgent),
 }
 ```
 
-create_agent() 统一逻辑：匹配 pattern → 合并参数默认值 + 用户 kwargs 覆盖 → 构造 Agent 实例。可用模式列表由 `_AGENT_PATTERNS.keys()` 自动生成。
-
 ```python
 def create_agent(
-    pattern: str,   # function_call / simple / react / plan_solve / reflection / orchestrator
+    pattern: str,
     tools: Optional[List[BaseTool]] = None,
     sub_agents: Optional[Dict[str, BaseAgent]] = None,
     **kwargs,
 ) -> BaseAgent
 ```
 
+当前工厂函数会从 kwargs 中抽取 `AgentConfig` 字段构造配置，并从 `model/api_key/base_url` 构造 `HelloAgentsLLM`。这意味着 `BaseAgent` 支持外部 LLM 注入，但 `create_agent()` 当前未暴露 `llm` 参数。
+
 ---
 
-## 三、代码变更记录
+## 三、历史路径说明
+
+v0.8.0 目录重组后，历史文档和变更记录中的旧路径已迁移：
+
+| 历史路径 | 当前路径 |
+|----------|----------|
+| `hello_agents_framework/helloagents.py` | `hello_agents/core.py` |
+| `hello_agents_framework/tool_chain.py` | `hello_agents/tool_chain.py` |
+| `hello_agents_framework/__init__.py` | `hello_agents/__init__.py` |
+| `hello_agents_test/` | `tests/` |
+| `tools/my_calculator_tool.py` | `hello_agents/tools/calculator.py` |
+| `tools/my_search_tool.py` | `hello_agents/tools/search.py` |
+| `HELLOAGENTS_ARCHITECTURE.md` | `ARCHITECTURE.md` |
+| `HELLOAGENTS_TEST.md` | `TEST.md` |
+
+---
+
+## 四、代码变更记录
+
+### 2026-06-20 — v0.8.3 RFC-020 Qdrant 与 Neo4j 记忆后端设计
+
+**设计内容:**
+
+1. 新增 `QdrantVectorStore`，用于真实向量写入、检索和删除。
+2. 新增 `Neo4jGraphStore`，用于真实图节点、概念和关系写入、查询和删除。
+3. 新增本地 deterministic `HashEmbedding`，用于无云端 embedding 依赖地实测 Qdrant 流程。
+4. 改造 `EpisodicMemory` 为 SQLite/内存文档存储 + Qdrant 向量检索混合模式。
+5. 改造 `SemanticMemory` 为 Qdrant 向量检索 + Neo4j 图关系查询混合模式。
+6. 集成测试连接 `http://localhost:6333` 和 `bolt://localhost:7687`，默认服务不可用时失败。
+
+### 2026-06-20 — v0.8.2 RFC-019 记忆系统设计
+
+**设计内容:**
+
+1. 新增独立包 `hello_agents/memory/`，承载 Memory schema、抽象接口、嵌入、存储、四类记忆和管理器。
+2. `core.py` 中 Memory 具体实现迁移到独立包，保留兼容导出。
+3. 首期以本地可测实现为主，默认使用 `InMemoryStore`、`SQLiteMemoryStore` 和 `TFIDFEmbedding`。
+4. 新增 `MemoryTool`，采用单工具多 action 形式。
+5. RAG 相关工具和生成链路放入下一需求，不在 RFC-019 实现。
+
+### 2026-06-06 — 架构文档校准
+
+**调整内容:**
+
+1. 修正目录树缩进，明确 `Provider Layer / Core Layer / Event Layer` 属于 `core.py`，`tool_chain.py` 是独立模块。
+2. Provider 数量从 7 个更新为 8 个，补充 `MinimaxProvider`、`MINIMAX_API_KEY`、`VLLM_API_KEY`。
+3. 补充 `HelloAgentsLLM` 与 `LLMHub` 的边界说明。
+4. 补充异步工具、ToolChain、FunctionCallAgent 并行工具调用说明。
+5. Agent 对比表补齐 `OrchestratorAgent`。
+6. 标注历史路径与当前路径的迁移关系。
 
 ### 2026-06-06 — v0.8.1 安装问题修复 + README 更新
 
 **修复内容:**
 
-- 修复 `ModuleNotFoundError: No module named 'hello_agents.message'` — 由 PyPI 同名包 `hello-agents==0.1.1` (jjyaoao) 冲突引起
-- 解决方式: `pip uninstall hello-agents -y && pip install -e "."` 确保只有本项目 v0.8.1 存在于 venv
-- README 新增版本号、表驱动工厂、可编辑安装说明
-
----
+- 修复 `ModuleNotFoundError: No module named 'hello_agents.message'`，由 PyPI 同名包 `hello-agents==0.1.1` 冲突引起。
+- 解决方式: `pip uninstall hello-agents -y && pip install -e "."`，确保只有本项目 v0.8.1 存在于 venv。
+- README 新增版本号、表驱动工厂、可编辑安装说明。
 
 ### 2026-05-31 — v0.8.1 工厂函数表驱动重构
 
 **修改文件:**
-- `hello_agents_impl/factory.py` — if/elif 链 → `_AGENT_PATTERNS` 表驱动（+57 / -21 行）
-- `pyproject.toml` — 版本号 0.8.0 → 0.8.1
-- `REQUIREMENTS.md` — RFC-009 表驱动设计说明
-- `ARCHITECTURE.md` — 本文档 2.8 章节 + 变更记录
+
+- `hello_agents_impl/factory.py`
+- `pyproject.toml`
+- `REQUIREMENTS.md`
+- `ARCHITECTURE.md`
 
 **重构内容:**
-1. 新增 `_AgentPattern` dataclass（cls + param_defaults）
-2. `_AGENT_PATTERNS` 字典注册 6 种 Agent 模式，O(1) 查表替代 O(n) if/elif
-3. 参数默认值集中管理，`for key in entry.param_defaults` 统一覆盖
-4. 错误消息中的可用模式列表由 `_AGENT_PATTERNS.keys()` 自动生成
-5. 新增 Agent 模式只需在表中添加一行，无需修改 create_agent() 逻辑
 
-**测试: 全部 114 条通过**
+1. 新增 `_AgentPattern` dataclass。
+2. `_AGENT_PATTERNS` 字典注册 6 种 Agent 模式。
+3. 参数默认值集中管理。
+4. 错误消息中的可用模式列表由 `_AGENT_PATTERNS.keys()` 自动生成。
+5. 新增 Agent 模式只需添加 `_AgentPattern` 注册项。
 
----
-
-### 2026-05-28 — v0.8.0 目录重组：GitHub 基线
+### 2026-05-28 — v0.8.0 目录重组
 
 **目录重组:**
-- `hello_agents_framework/` → `hello_agents/`（包名简化）
-- `helloagents.py` → `core.py`（避免与包名冗余）
-- `basic_llm.py` → `hello_agents/llm.py`（集成到框架包内，使用 01-basic-prac 规范版本）
-- `tools/` → `hello_agents/tools/`（内置工具并入框架包）
-- `hello_agents_test/` → `tests/`（统一测试目录）
-- 示例脚本移至 `examples/`（autogen_ins.py, langgraph_prac.py, lg_prac.py）
-- 文档重命名：`HELLOAGENTS_ARCHITECTURE.md` → `ARCHITECTURE.md`，`HELLOAGENTS_TEST.md` → `TEST.md`
+
+- `hello_agents_framework/` -> `hello_agents/`
+- `helloagents.py` -> `core.py`
+- `basic_llm.py` -> `hello_agents/llm.py`
+- `tools/` -> `hello_agents/tools/`
+- `hello_agents_test/` -> `tests/`
+- 示例脚本移至 `examples/`
+- 文档重命名为 `ARCHITECTURE.md` 和 `TEST.md`
 
 **新增文件:**
-- `pyproject.toml` — 包元数据与依赖声明
-- `README.md` — 项目概述
 
-**所有 114 条测试通过**
-
----
-
-### 2026-05-24 — v0.6.0 RFC-016 数学计算工具
-
-**新增文件:**
-- `tools/__init__.py` — 工具包初始化
-- `tools/my_calculator_tool.py` — CalculatorTool 类 (~130 行)
-- `tools/test_calculator_tool.py` — 独立测试文件 (17 条用例)
-
-**实现内容:**
-1. `CalculatorTool` 继承 `BaseTool` + `ToolParameter`，定义 `expression` 参数
-2. 安全表达式评估：受限命名空间 `{"__builtins__": {}}` + `_SAFE_NAMESPACE`
-3. 支持基本运算、18 个数学函数、3 个数学常数
-4. 通过 `ToolRegistry` 注册，通过 `FunctionCallAgent` 以 function call 形式调用
-
-**测试: 17 条用例全通过**
-
----
-
-### 2026-05-24 — v0.6.0 RFC-017 多源搜索工具
-
-**新增文件:**
-- `tools/my_search_tool.py` — MultiSourceSearchTool 类 (~252 行)
-- `tools/test_search_tool.py` — 独立测试文件 (10 条用例)
-
-**修改文件:**
-- `tools/__init__.py` — 导出 MultiSourceSearchTool
-- `REQUIREMENTS.md` — RFC-017 状态更新
-- `HELLOAGENTS_ARCHITECTURE.md` — 本文档更新
-
-**实现内容:**
-1. `MultiSourceSearchTool` 继承 `BaseTool` + `ToolParameter`，定义 `query` 和 `max_results` 参数
-2. 聚合 Tavily 和 SerpAPI 两个搜索源，带自动降级机制（Tavily → SerpAPI）
-3. 统一输出格式：搜索查询 + 搜索时间(UTC) + 数据来源 + 结果列表(标题/链接/摘要)
-4. SerpAPI 智能提取：answer_box / knowledge_graph 优先，再取有机搜索结果
-5. 通过 `ToolRegistry` 注册，通过 `FunctionCallAgent` 以 function call 形式调用
-
-**测试: 10 条用例全通过**
-
----
+- `pyproject.toml`
+- `README.md`
 
 ### 2026-05-25 — v0.7.0 RFC-018 工具调用链及异步工具调用框架
 
-**新增文件:**
-- `hello_agents_framework/tool_chain.py` — ToolChainStep, ToolChain, ToolChainManager 类 (~246 行)
-- `hello_agents_test/test_tool_chain.py` — 独立测试文件 (22 条用例)
+**当前实现位置:**
 
-**修改文件:**
-- `hello_agents_framework/helloagents.py` — 新增 BaseTool.async_execute(), ToolRegistry.async_execute/async_execute_all(), _run_async(), AgentConfig.parallel_tools
-- `hello_agents_framework/__init__.py` — 导出 ToolChainStep, ToolChain, ToolChainManager, ToolChainExecuteError, _run_async
-- `hello_agents_impl/__init__.py` — 重新导出 ToolChain 相关类
-- `hello_agents_impl/function_call_agent.py` — 新增 _execute_tool_calls_parallel()，_run_impl/_run_impl_stream 并行分支
-- `hello_agents_test/helloagents_test.py` — 新增 4 条并行执行测试 (总计 65 条)
-- `REQUIREMENTS.md` — RFC-018 状态更新
-- `HELLOAGENTS_ARCHITECTURE.md` — 本文档更新
+- `hello_agents/tool_chain.py`
+- `hello_agents/core.py`
+- `hello_agents_impl/function_call_agent.py`
+- `tests/test_tool_chain.py`
+- `tests/test_core.py`
 
 **实现内容:**
-1. `ToolChainStep` dataclass + `ToolChain` 类：有序工具序列，支持 `$input` / `$prev` / `$N` 引用语法
-2. `ToolChainManager` 使用字典 `{name: ToolChain}` 管理多个调用链
-3. `BaseTool.async_execute()` 使用 asyncio.to_thread 包装同步 execute()
-4. `ToolRegistry.async_execute_all()` 使用 asyncio.gather 并行执行多个工具
-5. `FunctionCallAgent` 支持 parallel_tools=True 时并行执行多个 tool_calls
-6. `_run_async()` 安全运行协程，处理嵌套事件循环
 
-**测试: 22 + 4 = 26 条新用例全通过，原有 61 条全通过 (总计 87 条)**
+1. `ToolChainStep` + `ToolChain` 支持 `$input` / `$prev` / `$N` 引用。
+2. `ToolChainManager` 管理多个调用链。
+3. `BaseTool.async_execute()` 使用 `asyncio.to_thread()` 包装同步工具。
+4. `ToolRegistry.async_execute_all()` 使用 `asyncio.gather()` 并行执行工具。
+5. `FunctionCallAgent` 支持 `parallel_tools=True`。
+6. `_run_async()` 处理嵌套事件循环。
 
----
+### 2026-05-24 — v0.6.0 RFC-016 / RFC-017 内置工具
 
-### 2026-05-24 — v0.5.0 RFC-015 工具基类及注册机制增强
+**当前实现位置:**
 
-**修改文件:**
-- `hello_agents_framework/helloagents.py` — 新增 ToolParameter 数据类，BaseTool.to_openai_tool() 补全实现，FunctionTool 支持 parameters 参数
-- `hello_agents_framework/__init__.py` — 导出 ToolParameter
-- `hello_agents_impl/__init__.py` — 导出 ToolParameter
-- `hello_agents_impl/function_call_agent.py` — _build_tool_schemas() 集成 to_openai_tool()
-- `hello_agents_test/helloagents_test.py` — 新增 6 条测试用例
-- `REQUIREMENTS.md` — RFC-015 状态更新
-- `HELLOAGENTS_ARCHITECTURE.md` — 本文档更新
+- `hello_agents/tools/calculator.py`
+- `hello_agents/tools/search.py`
+- `tests/test_calculator.py`
+- `tests/test_search.py`
 
 **实现内容:**
-1. `ToolParameter` 数据类：name, type, description, required, default 五个字段
-2. `BaseTool.parameters` 类属性，支持 List[ToolParameter]
-3. `to_openai_tool()` 完整实现：有 parameters 生成精确 JSON Schema，无 parameters 回退默认 input:string
-4. `FunctionTool` 构造器新增 `parameters` 参数
-5. `FunctionCallAgent._build_tool_schemas()` 优先调用 `to_openai_tool()`
 
-**测试: 61 条用例全通过**
-
----
+1. `CalculatorTool` 支持安全数学表达式求值。
+2. `MultiSourceSearchTool` 聚合 Tavily 和 SerpAPI，并提供降级策略。
+3. 两个工具均通过 `ToolParameter` 描述 schema，可被 FunctionCallAgent 直接转成 OpenAI tools。
 
 ### 2026-05-10 — v0.4.0 RFC-014 FunctionCallAgent
 
-**新增文件:**
-- `hello_agents_impl/function_call_agent.py` — FunctionCallAgent 类 (311 行)
+**当前实现位置:**
 
-**修改文件:**
-- `hello_agents_impl/__init__.py` — 导出 FunctionCallAgent
-- `hello_agents_impl/factory.py` — 新增 `create_agent('function_call')`
-- `hello_agents_test/helloagents_test.py` — 新增 11 条测试 + Mock 辅助类
-- `REQUIREMENTS.md` — RFC-014 状态更新
-- `HELLOAGENTS_ARCHITECTURE.md` — 本文档更新
+- `hello_agents_impl/function_call_agent.py`
+- `hello_agents_impl/factory.py`
+- `tests/test_core.py`
 
 **实现内容:**
-1. 四个 RFC-014 核心方法: `_build_tool_schemas`, `_extract_message_content`, `_parse_function_call_arguments`, `_convert_parameter_types`
-2. 通过 `_get_openai_client()` 支持 HelloAgentsLLM 和 LLMHub 两种 LLM 注入
-3. `_call_with_tools()` 直接调用 OpenAI API 传入 tools 参数
-4. `_build_assistant_tool_calls_dict()` 构建含 tool_calls 的 assistant 消息（绕过 Message 的 tool_calls 限制）
-5. 同步 + 流式双模式支持
 
-**测试: 55 条用例全通过**
+1. 基于 OpenAI native function calling。
+2. 支持 `HelloAgentsLLM` 和 OpenAI 兼容 `LLMHub` provider。
+3. 支持同步入口与事件化流式入口。
+4. 支持顺序和并行工具执行。
 
----
+### 2026-05-06 — v0.3.0 RFC-013 SimpleAgent + 模块拆分
 
-### 2026-05-06 — v0.3.0 RFC-013 SimpleAgent + 目录重构
+**当前实现位置:**
 
-**目录重构:**
-- 单文件 `helloagents.py` (~750 行) 拆分为 package 结构：
-  - `hello_agents_framework/` — 核心层（message.py + helloagents.py）
-  - `hello_agents_impl/` — Agent 实现层（5 种 Agent + factory）
-  - `hello_agents_test/` — 测试（helloagents_test.py）
-
-**新增文件:**
-- `hello_agents_impl/simple_agent.py` — SimpleAgent (179 行)
-- `hello_agents_framework/__init__.py`
-- `hello_agents_impl/__init__.py`
-- `hello_agents_test/__init__.py`
-
-**修改文件:**
-- 各 Agent 实现从 `helloagents.py` 拆分到独立文件
-- `factory.py` — 新增 `create_agent('simple')`
-- `REQUIREMENTS.md` — RFC-013 状态更新
+- `hello_agents_impl/simple_agent.py`
+- `hello_agents_impl/factory.py`
+- `tests/test_core.py`
 
 **实现内容:**
-1. SimpleAgent: 自由对话 + 可选工具（`Tool: Name[input]` 文本解析）
-2. 3 个便利方法: `chat()`, `chat_stream()`, `use_tool()`
-3. 3 个可扩展钩子: `_build_system_prompt()`, `_parse_tool_call()`, `_execute_tool()`
 
-**测试: 44 条用例全通过**
-
----
+1. SimpleAgent 支持自由对话和可选文本工具调用。
+2. 提供 `chat()`、`chat_stream()`、`use_tool()` 三个便利方法。
+3. 提供 prompt 构建、工具解析、工具执行三个可覆写钩子。
 
 ### 2026-05-04 — v0.2.1 RFC-012 Streaming 输出支持
 
-**修改文件:**
-- `01-basic-prac/basic_llm.py` — 新增 `stream_think()` 方法（逐 token yield，不打印）
-- `02-framework/helloagents.py` — 新增 ~200 行（9 个事件类, LLMHub.stream_think, BaseAgent 流式方法, 4 个 pattern 的 `_run_impl_stream()`）
-- `02-framework/helloagents_test.py` — 新增 9 条流式测试 + MockLLM
+**当前实现位置:**
+
+- `hello_agents/llm.py`
+- `hello_agents/core.py`
+- `hello_agents_impl/*.py`
+- `tests/test_core.py`
 
 **实现内容:**
-1. 9 个事件类型: AgentEvent → LLMTokenEvent / ThoughtEvent / ActionEvent / ObservationEvent / PlanEvent / ReflectionEvent / SubTaskEvent / FinalResultEvent
-2. `BaseAgent.run_stream()` 流式入口 + `_llm_call_stream()` 流式 LLM 调用
-3. 每种 Agent 模式实现 `_run_impl_stream()`:
-   - ReActAgent: token → thought → action → observation → finish
-   - PlanAndSolveAgent: token → plan → finish
-   - ReflectionAgent: token → reflection → finish
-   - OrchestratorAgent: plan → subtask → finish
-4. `run()` 向后兼容，仍返回 `str`
-5. `LLMHub.stream_think()` 委托 provider.chat_stream()
 
-**测试: 33 条用例 / 24 通过 / 9 条待 mock → 后续全部通过**
-
----
-
-### 2026-04-30 — v0.2.0 RFC-011 多提供商系统
-
-**修改文件:**
-- `helloagents.py` — 新增 ~300 行 Provider Layer（11 个模块）
-- `HELLOAGENTS_TEST.md` — 20 条测试用例
-- `TERMINOLOGY.md` — Provider Layer 术语与监测规则
-
-**实现内容:**
-1. ProviderType 枚举 (7 种) + ProviderConfig 自动填充
-2. BaseProvider 抽象 + OpenAICompatibleProvider 共享基类（复用 HelloAgentsLLM）
-3. 7 个具体 Provider: OpenAI / MindScope / DeepSeek / ZhipuAI / Anthropic / VLLM / Ollama
-4. ProviderFactory 工厂 + ProviderAutoDetector 三级优先级检测
-5. LLMHub 统一入口（接口兼容 HelloAgentsLLM.think()）
-6. Anthropic 消息格式转换（system → 顶层）+ Ollama HTTP 直连流式
-
-**测试: 20 条用例 / 16 通过 / 4 条待 mock**
-
----
-
-### 2026-04-26 — v0.1.0 初始版本
-
-**创建文件:**
-- `02-framework/helloagents.py` — 框架核心代码 (~400 行)
-- `02-framework/HELLOAGENTS_ARCHITECTURE.md` — 架构文档
-- `02-framework/REQUIREMENTS.md` — 需求文档
-
-**实现内容:**
-1. Core Layer: Message, BaseTool, FunctionTool, ToolRegistry, AgentMemory, AgentConfig, BaseAgent
-2. 4 种 Agent 模式: ReActAgent, PlanAndSolveAgent, ReflectionAgent, OrchestratorAgent
-3. `create_agent()` 工厂函数
-4. 复用 `01-basic-prac/basic_llm.py` 中的 HelloAgentsLLM
+1. 9 种事件类型。
+2. `BaseAgent.run_stream()` 和 `_llm_call_stream()`。
+3. 各 Agent 模式实现 `_run_impl_stream()`。
+4. `LLMHub.stream_think()` 委托 provider 的 `chat_stream()`。
